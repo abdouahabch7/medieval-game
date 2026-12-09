@@ -1152,259 +1152,451 @@ export function createKnightRig(
 
   buildHourglassGauntlet(wristPivot, 0.015, 1);
 
-  // Composite Sword Group (Sculpted Hilt, Guard & Beveled Diamond Blade)
+  // Composite Weapon Group (15 Distinct Medieval Swords, Axes, Maces & Polearms)
   const swordGroup = new THREE.Group();
   swordGroup.scale.setScalar(appearance.weaponScale);
   swordGroup.rotation.x = Math.PI / 2;
   wristPivot.add(swordGroup);
 
-  const gripLen = swordStyle === 'claymore' ? 0.34 : swordStyle === 'bastard' ? 0.29 : 0.24;
-  // Lathe ribbed leather grip with subtle central palm swell
-  const gripProfile = [
-    new THREE.Vector2(0.018, -gripLen * 0.5),
-    new THREE.Vector2(0.024, 0),
-    new THREE.Vector2(0.021, gripLen * 0.5),
-  ];
-  const gripGeo = track(new THREE.LatheGeometry(gripProfile, 10));
-  const grip = new THREE.Mesh(gripGeo, leatherMat);
-  grip.position.y = -0.04 - (gripLen - 0.24) * 0.5;
-  swordGroup.add(grip);
+  const isHaftedWeapon =
+    swordStyle === 'battleaxe' ||
+    swordStyle === 'beardedaxe' ||
+    swordStyle === 'greataxe' ||
+    swordStyle === 'morningstar' ||
+    swordStyle === 'warhammer' ||
+    swordStyle === 'halberd';
 
-  // Brass wire collar rings on grip
-  for (const offset of [-gripLen * 0.42, 0, gripLen * 0.42]) {
-    const ring = new THREE.Mesh(
-      track(new THREE.TorusGeometry(0.023, 0.004, 6, 12)),
-      guardMat,
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = grip.position.y + offset;
-    swordGroup.add(ring);
-  }
-
-  // Sculpted Pommel with Recessed Boss / Facets
-  if (swordStyle === 'gilded') {
-    const wheel = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.044, 0.044, 0.026, 16)),
-      guardMat,
-    );
-    wheel.rotation.x = Math.PI / 2;
-    wheel.position.y = -0.175;
-    swordGroup.add(wheel);
-    const boss = new THREE.Mesh(track(new THREE.SphereGeometry(0.022, 10, 8)), guardMat);
-    boss.scale.set(1, 1, 0.75);
-    boss.position.y = -0.175;
-    swordGroup.add(boss);
-  } else if (swordStyle === 'bastard') {
-    const scentStopper = new THREE.Mesh(
-      track(
-        new THREE.LatheGeometry(
-          [
-            new THREE.Vector2(0.016, 0.032),
-            new THREE.Vector2(0.038, 0.004),
-            new THREE.Vector2(0.022, -0.028),
-            new THREE.Vector2(0.0, -0.042),
-          ],
-          8,
-        ),
-      ),
-      guardMat,
-    );
-    scentStopper.position.y = -0.22;
-    swordGroup.add(scentStopper);
-  } else {
-    const wheel = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.038, 0.038, 0.024, 14)),
-      guardMat,
-    );
-    wheel.rotation.x = Math.PI / 2;
-    wheel.position.y = -0.175 - (gripLen - 0.24);
-    swordGroup.add(wheel);
-    const peen = new THREE.Mesh(track(new THREE.ConeGeometry(0.016, 0.022, 6)), guardMat);
-    peen.rotation.x = Math.PI;
-    peen.position.y = -0.212 - (gripLen - 0.24);
-    swordGroup.add(peen);
-  }
-
-  if (swordStyle === 'claymore') {
-    // Angled V-quillons with quatrefoil terminal rings & brass langets
-    for (const dir of [-1, 1]) {
-      const q = new THREE.Mesh(
-        track(new THREE.CylinderGeometry(0.011, 0.016, 0.24, 8)),
-        guardMat,
-      );
-      q.position.set(dir * 0.11, 0.125, 0);
-      q.rotation.z = dir * (Math.PI / 2 - 0.42);
-      q.castShadow = true;
-      swordGroup.add(q);
-      const tipRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.026, 0.008, 6, 12)), guardMat);
-      tipRing.position.set(dir * 0.215, 0.172, 0);
-      swordGroup.add(tipRing);
-    }
-    const langet = new THREE.Mesh(track(new THREE.ConeGeometry(0.028, 0.095, 4)), guardMat);
-    langet.position.set(0, 0.12, 0);
-    swordGroup.add(langet);
-  } else if (swordStyle === 'estoc') {
-    // Swept S-curve quillons + knuckle bow + side parry ring
-    const sCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.145, 0.11, 0.02),
-      new THREE.Vector3(-0.07, 0.08, 0.005),
-      new THREE.Vector3(0, 0.08, 0),
-      new THREE.Vector3(0.07, 0.08, -0.005),
-      new THREE.Vector3(0.145, 0.05, -0.02),
-    ]);
-    const bar = new THREE.Mesh(track(new THREE.TubeGeometry(sCurve, 14, 0.011, 8, false)), guardMat);
-    bar.castShadow = true;
-    swordGroup.add(bar);
-    const bow = new THREE.Mesh(
-      track(new THREE.TorusGeometry(0.095, 0.01, 6, 14, Math.PI)),
-      guardMat,
-    );
-    bow.rotation.z = -Math.PI / 2;
-    bow.position.set(0.032, -0.01, 0);
-    swordGroup.add(bow);
-    const sideRing = new THREE.Mesh(
-      track(new THREE.TorusGeometry(0.044, 0.008, 6, 14)),
-      guardMat,
-    );
-    sideRing.rotation.y = Math.PI / 2;
-    sideRing.position.set(0, 0.095, 0.026);
-    swordGroup.add(sideRing);
-  } else if (swordStyle === 'gilded') {
-    // Crescent upturned gilded crossguard + diamond écusson
-    const crescent = new THREE.Mesh(
-      track(new THREE.TorusGeometry(0.155, 0.016, 8, 18, Math.PI * 0.84)),
-      guardMat,
-    );
-    crescent.rotation.z = Math.PI + Math.PI * 0.08;
-    crescent.position.y = 0.205;
-    crescent.castShadow = true;
-    swordGroup.add(crescent);
-    for (const dir of [-1, 1]) {
-      const tip = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 8, 8)), guardMat);
-      tip.position.set(dir * 0.15, 0.165, 0);
-      swordGroup.add(tip);
-    }
-    const ecusson = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.034, 0)), guardMat);
-    ecusson.scale.set(1.1, 1.3, 0.65);
-    ecusson.position.y = 0.08;
-    swordGroup.add(ecusson);
-  } else {
-    // Tapered octagonal crossguard with curved tips & finial caps
-    const guardWidth = swordStyle === 'bastard' ? 0.34 : 0.29;
-    for (const dir of [-1, 1]) {
-      const arm = new THREE.Mesh(
-        track(new THREE.CylinderGeometry(0.011, 0.018, guardWidth * 0.52, 8)),
-        guardMat,
-      );
-      arm.rotation.z = dir * (Math.PI / 2 - 0.08);
-      arm.position.set(dir * guardWidth * 0.25, 0.084, 0);
-      arm.castShadow = true;
-      swordGroup.add(arm);
-      const finial = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 8, 8)), guardMat);
-      finial.position.set(dir * (guardWidth * 0.5 + 0.008), 0.092, 0);
-      swordGroup.add(finial);
-    }
-    const centerBlock = new THREE.Mesh(
-      track(new THREE.OctahedronGeometry(0.026, 0)),
-      guardMat,
-    );
-    centerBlock.scale.set(1.2, 0.9, 0.85);
-    centerBlock.position.y = 0.08;
-    swordGroup.add(centerBlock);
-  }
-
-  // Sculpted 4-Faceted Diamond-Section Tapered Blade
-  const baseHalfW =
-    swordStyle === 'estoc'
-      ? 0.018
-      : swordStyle === 'claymore'
-        ? 0.042
-        : swordStyle === 'bastard'
-          ? 0.034
-          : 0.03;
-  const tipHalfW = swordStyle === 'estoc' ? 0.006 : swordStyle === 'claymore' ? 0.023 : 0.015;
-  const bladeLen =
-    swordStyle === 'claymore'
-      ? 1.14
-      : swordStyle === 'estoc'
-        ? 1.07
-        : swordStyle === 'gilded'
-          ? 1.06
-          : 1.02;
-  const halfThick = swordStyle === 'estoc' ? 0.013 : 0.01;
-  const shoulderY = bladeLen - 0.15;
-
-  // Diamond cross-section vertices: ricasso -> shoulder -> needle tip
-  const bPos = [
-    // Lower body (4 facets: front-left, front-right, back-right, back-left)
-    // Front-left facet
-    -baseHalfW, 0, 0,
-    0, 0, halfThick,
-    0, shoulderY, halfThick * 0.72,
-    -baseHalfW, 0, 0,
-    0, shoulderY, halfThick * 0.72,
-    -tipHalfW, shoulderY, 0,
-    // Front-right facet
-    0, 0, halfThick,
-    baseHalfW, 0, 0,
-    tipHalfW, shoulderY, 0,
-    0, 0, halfThick,
-    tipHalfW, shoulderY, 0,
-    0, shoulderY, halfThick * 0.72,
-    // Back-right facet
-    baseHalfW, 0, 0,
-    0, 0, -halfThick,
-    0, shoulderY, -halfThick * 0.72,
-    baseHalfW, 0, 0,
-    0, shoulderY, -halfThick * 0.72,
-    tipHalfW, shoulderY, 0,
-    // Back-left facet
-    0, 0, -halfThick,
-    -baseHalfW, 0, 0,
-    -tipHalfW, shoulderY, 0,
-    0, 0, -halfThick,
-    -tipHalfW, shoulderY, 0,
-    0, shoulderY, -halfThick * 0.72,
-    // Pointed tip pyramid (4 triangles)
-    -tipHalfW, shoulderY, 0,
-    0, shoulderY, halfThick * 0.72,
-    0, bladeLen, 0,
-    0, shoulderY, halfThick * 0.72,
-    tipHalfW, shoulderY, 0,
-    0, bladeLen, 0,
-    tipHalfW, shoulderY, 0,
-    0, shoulderY, -halfThick * 0.72,
-    0, bladeLen, 0,
-    0, shoulderY, -halfThick * 0.72,
-    -tipHalfW, shoulderY, 0,
-    0, bladeLen, 0,
-  ];
-  const bladeGeo = track(new THREE.BufferGeometry());
-  bladeGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
-  bladeGeo.computeVertexNormals();
-  bladeGeo.translate(0, 0.09, 0);
-
-  const bladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
-  bladeMesh.castShadow = true;
-  swordGroup.add(bladeMesh);
-
-  // Flush medial fuller / telegraph accent spine
   const fullerMat = track(
     new THREE.MeshStandardMaterial({
-      color: swordStyle === 'gilded' ? 0xd4a24c : 0x6c7480,
+      color: swordStyle === 'gilded' || swordStyle === 'greataxe' ? 0xd4a24c : 0x6c7480,
       emissive: 0xffaa33,
       emissiveIntensity: 0,
       roughness: 0.24,
       metalness: 0.9,
     }),
   );
-  const fuller = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.003, 0.005, bladeLen * 0.72, 4)),
-    fullerMat,
-  );
-  fuller.scale.set(1.2, 1, 2.2);
-  fuller.position.y = 0.09 + bladeLen * 0.38;
-  swordGroup.add(fuller);
+
+  let bladeLen = 1.02;
+
+  if (isHaftedWeapon) {
+    const shaftLen =
+      swordStyle === 'halberd'
+        ? 1.32
+        : swordStyle === 'beardedaxe' || swordStyle === 'greataxe'
+          ? 1.16
+          : 0.94;
+    bladeLen = shaftLen - 0.04;
+
+    const shaft = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.02, 0.024, shaftLen, 10)),
+      leatherMat,
+    );
+    shaft.position.y = shaftLen * 0.5 - 0.14;
+    shaft.castShadow = true;
+    swordGroup.add(shaft);
+
+    const buttCap = new THREE.Mesh(
+      track(new THREE.ConeGeometry(0.026, 0.06, 8)),
+      guardMat,
+    );
+    buttCap.rotation.x = Math.PI;
+    buttCap.position.y = -0.17;
+    swordGroup.add(buttCap);
+
+    for (const ringY of [-0.08, 0.14, shaftLen - 0.22]) {
+      const band = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.025, 0.025, 0.032, 10)),
+        guardMat,
+      );
+      band.position.y = ringY;
+      swordGroup.add(band);
+    }
+
+    const headY = shaftLen - 0.22;
+
+    if (swordStyle === 'morningstar') {
+      const ball = new THREE.Mesh(track(new THREE.SphereGeometry(0.088, 14, 12)), bladeMat);
+      ball.position.y = headY + 0.05;
+      ball.castShadow = true;
+      swordGroup.add(ball);
+
+      const spikeGeo = track(new THREE.ConeGeometry(0.016, 0.065, 6));
+      const spikeDirs: Array<[number, number, number]> = [
+        [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1],
+        [0.7, 0.5, 0.5], [-0.7, 0.5, 0.5], [0.7, 0.5, -0.5], [-0.7, 0.5, -0.5],
+        [0.7, -0.5, 0.5], [-0.7, -0.5, -0.5],
+      ];
+      for (const [dx, dy, dz] of spikeDirs) {
+        const spike = new THREE.Mesh(spikeGeo, fullerMat);
+        const dir = new THREE.Vector3(dx, dy, dz).normalize();
+        spike.position.copy(dir).multiplyScalar(0.1).add(new THREE.Vector3(0, headY + 0.05, 0));
+        spike.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+        swordGroup.add(spike);
+      }
+
+      const topSpike = new THREE.Mesh(track(new THREE.ConeGeometry(0.02, 0.14, 6)), bladeMat);
+      topSpike.position.y = headY + 0.19;
+      swordGroup.add(topSpike);
+    } else if (swordStyle === 'warhammer') {
+      const socket = new THREE.Mesh(track(new THREE.BoxGeometry(0.058, 0.08, 0.058)), guardMat);
+      socket.position.y = headY + 0.03;
+      swordGroup.add(socket);
+
+      const hammerFace = new THREE.Mesh(track(new THREE.BoxGeometry(0.12, 0.068, 0.068)), bladeMat);
+      hammerFace.position.set(0.085, headY + 0.03, 0);
+      hammerFace.castShadow = true;
+      swordGroup.add(hammerFace);
+
+      const beak = new THREE.Mesh(track(new THREE.ConeGeometry(0.026, 0.15, 4)), bladeMat);
+      beak.rotation.z = Math.PI / 2 + 0.22;
+      beak.position.set(-0.09, headY + 0.015, 0);
+      beak.castShadow = true;
+      swordGroup.add(beak);
+
+      const topSpike = new THREE.Mesh(track(new THREE.ConeGeometry(0.02, 0.16, 4)), fullerMat);
+      topSpike.position.y = headY + 0.14;
+      swordGroup.add(topSpike);
+    } else {
+      // Battleaxe, Beardedaxe, Halberd, Greataxe
+      const makeAxeBlade = (mirrorX: 1 | -1, scale = 1) => {
+        const axeShape = new THREE.Shape();
+        axeShape.moveTo(0, -0.045 * scale);
+        axeShape.lineTo(0.075 * scale, -0.065 * scale);
+        if (swordStyle === 'beardedaxe') {
+          axeShape.quadraticCurveTo(0.22 * scale, -0.02 * scale, 0.24 * scale, -0.18 * scale);
+          axeShape.quadraticCurveTo(0.14 * scale, -0.19 * scale, 0.08 * scale, -0.12 * scale);
+          axeShape.lineTo(0.22 * scale, 0.12 * scale);
+        } else {
+          axeShape.quadraticCurveTo(0.24 * scale, 0.02 * scale, 0.21 * scale, 0.15 * scale);
+        }
+        axeShape.lineTo(0.06 * scale, 0.075 * scale);
+        axeShape.lineTo(0, 0.045 * scale);
+        axeShape.closePath();
+
+        const axeGeo = track(
+          new THREE.ExtrudeGeometry(axeShape, {
+            depth: 0.016,
+            bevelEnabled: true,
+            bevelThickness: 0.006,
+            bevelSize: 0.005,
+            bevelSegments: 2,
+          }),
+        );
+        axeGeo.translate(0, 0, -0.008);
+        const axeMesh = new THREE.Mesh(axeGeo, bladeMat);
+        axeMesh.scale.x = mirrorX;
+        axeMesh.position.y = headY + 0.02;
+        axeMesh.castShadow = true;
+        swordGroup.add(axeMesh);
+      };
+
+      makeAxeBlade(1, swordStyle === 'greataxe' ? 1.1 : 1.0);
+      if (swordStyle === 'greataxe') {
+        makeAxeBlade(-1, 1.1);
+      } else {
+        const rearSpike = new THREE.Mesh(track(new THREE.ConeGeometry(0.022, 0.11, 4)), fullerMat);
+        rearSpike.rotation.z = Math.PI / 2;
+        rearSpike.position.set(-0.07, headY + 0.02, 0);
+        swordGroup.add(rearSpike);
+      }
+
+      const spearTip = new THREE.Mesh(
+        track(new THREE.ConeGeometry(0.024, swordStyle === 'halberd' ? 0.28 : 0.14, 4)),
+        fullerMat,
+      );
+      spearTip.position.y = headY + (swordStyle === 'halberd' ? 0.2 : 0.13);
+      swordGroup.add(spearTip);
+    }
+  } else {
+    const gripLen =
+      swordStyle === 'claymore' || swordStyle === 'flamberge'
+        ? 0.34
+        : swordStyle === 'bastard' || swordStyle === 'executioner'
+          ? 0.29
+          : 0.24;
+    // Lathe ribbed leather grip with subtle central palm swell
+    const gripProfile = [
+      new THREE.Vector2(0.018, -gripLen * 0.5),
+      new THREE.Vector2(0.024, 0),
+      new THREE.Vector2(0.021, gripLen * 0.5),
+    ];
+    const gripGeo = track(new THREE.LatheGeometry(gripProfile, 10));
+    const grip = new THREE.Mesh(gripGeo, leatherMat);
+    grip.position.y = -0.04 - (gripLen - 0.24) * 0.5;
+    swordGroup.add(grip);
+
+    // Brass wire collar rings on grip
+    for (const offset of [-gripLen * 0.42, 0, gripLen * 0.42]) {
+      const ring = new THREE.Mesh(
+        track(new THREE.TorusGeometry(0.023, 0.004, 6, 12)),
+        guardMat,
+      );
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = grip.position.y + offset;
+      swordGroup.add(ring);
+    }
+
+    // Sculpted Pommel with Recessed Boss / Facets
+    if (swordStyle === 'gilded') {
+      const wheel = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.044, 0.044, 0.026, 16)),
+        guardMat,
+      );
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.y = -0.175;
+      swordGroup.add(wheel);
+      const boss = new THREE.Mesh(track(new THREE.SphereGeometry(0.022, 10, 8)), guardMat);
+      boss.scale.set(1, 1, 0.75);
+      boss.position.y = -0.175;
+      swordGroup.add(boss);
+    } else if (swordStyle === 'bastard' || swordStyle === 'flamberge') {
+      const scentStopper = new THREE.Mesh(
+        track(
+          new THREE.LatheGeometry(
+            [
+              new THREE.Vector2(0.016, 0.032),
+              new THREE.Vector2(0.038, 0.004),
+              new THREE.Vector2(0.022, -0.028),
+              new THREE.Vector2(0.0, -0.042),
+            ],
+            8,
+          ),
+        ),
+        guardMat,
+      );
+      scentStopper.position.y = -0.18 - (gripLen - 0.24);
+      swordGroup.add(scentStopper);
+    } else {
+      const wheel = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.038, 0.038, 0.024, 14)),
+        guardMat,
+      );
+      wheel.rotation.x = Math.PI / 2;
+      wheel.position.y = -0.175 - (gripLen - 0.24);
+      swordGroup.add(wheel);
+      const peen = new THREE.Mesh(track(new THREE.ConeGeometry(0.016, 0.022, 6)), guardMat);
+      peen.rotation.x = Math.PI;
+      peen.position.y = -0.212 - (gripLen - 0.24);
+      swordGroup.add(peen);
+    }
+
+    if (swordStyle === 'claymore' || swordStyle === 'flamberge') {
+      // Angled V-quillons with quatrefoil terminal rings & brass langets
+      for (const dir of [-1, 1]) {
+        const q = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(0.011, 0.016, 0.24, 8)),
+          guardMat,
+        );
+        q.position.set(dir * 0.11, 0.125, 0);
+        q.rotation.z = dir * (Math.PI / 2 - 0.42);
+        q.castShadow = true;
+        swordGroup.add(q);
+        const tipRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.026, 0.008, 6, 12)), guardMat);
+        tipRing.position.set(dir * 0.215, 0.172, 0);
+        swordGroup.add(tipRing);
+      }
+      const langet = new THREE.Mesh(track(new THREE.ConeGeometry(0.028, 0.095, 4)), guardMat);
+      langet.position.set(0, 0.12, 0);
+      swordGroup.add(langet);
+    } else if (swordStyle === 'estoc' || swordStyle === 'sabre') {
+      // Swept S-curve quillons + knuckle bow + side parry ring
+      const sCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.145, 0.11, 0.02),
+        new THREE.Vector3(-0.07, 0.08, 0.005),
+        new THREE.Vector3(0, 0.08, 0),
+        new THREE.Vector3(0.07, 0.08, -0.005),
+        new THREE.Vector3(0.145, 0.05, -0.02),
+      ]);
+      const bar = new THREE.Mesh(track(new THREE.TubeGeometry(sCurve, 14, 0.011, 8, false)), guardMat);
+      bar.castShadow = true;
+      swordGroup.add(bar);
+      const bow = new THREE.Mesh(
+        track(new THREE.TorusGeometry(0.095, 0.01, 6, 14, Math.PI)),
+        guardMat,
+      );
+      bow.rotation.z = -Math.PI / 2;
+      bow.position.set(0.032, -0.01, 0);
+      swordGroup.add(bow);
+      const sideRing = new THREE.Mesh(
+        track(new THREE.TorusGeometry(0.044, 0.008, 6, 14)),
+        guardMat,
+      );
+      sideRing.rotation.y = Math.PI / 2;
+      sideRing.position.set(0, 0.095, 0.026);
+      swordGroup.add(sideRing);
+    } else if (swordStyle === 'gilded') {
+      // Crescent upturned gilded crossguard + diamond écusson
+      const crescent = new THREE.Mesh(
+        track(new THREE.TorusGeometry(0.155, 0.016, 8, 18, Math.PI * 0.84)),
+        guardMat,
+      );
+      crescent.rotation.z = Math.PI + Math.PI * 0.08;
+      crescent.position.y = 0.205;
+      crescent.castShadow = true;
+      swordGroup.add(crescent);
+      for (const dir of [-1, 1]) {
+        const tip = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 8, 8)), guardMat);
+        tip.position.set(dir * 0.15, 0.165, 0);
+        swordGroup.add(tip);
+      }
+      const ecusson = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.034, 0)), guardMat);
+      ecusson.scale.set(1.1, 1.3, 0.65);
+      ecusson.position.y = 0.08;
+      swordGroup.add(ecusson);
+    } else {
+      // Tapered octagonal crossguard with curved tips & finial caps
+      const guardWidth = swordStyle === 'bastard' || swordStyle === 'executioner' ? 0.34 : 0.29;
+      for (const dir of [-1, 1]) {
+        const arm = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(0.011, 0.018, guardWidth * 0.52, 8)),
+          guardMat,
+        );
+        arm.rotation.z = dir * (Math.PI / 2 - 0.08);
+        arm.position.set(dir * guardWidth * 0.25, 0.084, 0);
+        arm.castShadow = true;
+        swordGroup.add(arm);
+        const finial = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 8, 8)), guardMat);
+        finial.position.set(dir * (guardWidth * 0.5 + 0.008), 0.092, 0);
+        swordGroup.add(finial);
+      }
+      const centerBlock = new THREE.Mesh(
+        track(new THREE.OctahedronGeometry(0.026, 0)),
+        guardMat,
+      );
+      centerBlock.scale.set(1.2, 0.9, 0.85);
+      centerBlock.position.y = 0.08;
+      swordGroup.add(centerBlock);
+    }
+
+    if (swordStyle === 'falchion' || swordStyle === 'sabre' || swordStyle === 'flamberge' || swordStyle === 'executioner') {
+      bladeLen = swordStyle === 'flamberge' ? 1.16 : swordStyle === 'executioner' ? 1.08 : 0.98;
+      const shape = new THREE.Shape();
+      if (swordStyle === 'flamberge') {
+        shape.moveTo(-0.036, 0);
+        const steps = 16;
+        for (let s = 1; s <= steps; s++) {
+          const y = (s / steps) * (bladeLen - 0.14);
+          const wave = Math.sin(s * 1.45) * 0.01;
+          const w = THREE.MathUtils.lerp(0.036, 0.018, s / steps);
+          shape.lineTo(-w + wave, y);
+        }
+        shape.lineTo(0, bladeLen);
+        for (let s = steps; s >= 1; s--) {
+          const y = (s / steps) * (bladeLen - 0.14);
+          const wave = Math.sin(s * 1.45) * 0.01;
+          const w = THREE.MathUtils.lerp(0.036, 0.018, s / steps);
+          shape.lineTo(w + wave, y);
+        }
+        shape.lineTo(0.036, 0);
+      } else if (swordStyle === 'executioner') {
+        shape.moveTo(-0.044, 0);
+        shape.lineTo(0.044, 0);
+        shape.lineTo(0.04, bladeLen);
+        shape.lineTo(-0.04, bladeLen);
+      } else {
+        // Curved Falchion or Sabre
+        const curve = swordStyle === 'sabre' ? 0.095 : 0.055;
+        const tipW = swordStyle === 'falchion' ? 0.052 : 0.022;
+        shape.moveTo(-0.026, 0);
+        shape.lineTo(0.026, 0);
+        shape.quadraticCurveTo(0.038 + curve * 0.4, bladeLen * 0.55, tipW + curve, bladeLen - 0.08);
+        shape.lineTo(curve * 0.9, bladeLen);
+        shape.quadraticCurveTo(-0.015 + curve * 0.4, bladeLen * 0.55, -0.026, 0);
+      }
+      shape.closePath();
+
+      const customBladeGeo = track(
+        new THREE.ExtrudeGeometry(shape, {
+          depth: 0.01,
+          bevelEnabled: true,
+          bevelThickness: 0.005,
+          bevelSize: 0.004,
+          bevelSegments: 2,
+        }),
+      );
+      customBladeGeo.translate(0, 0.09, -0.005);
+      const customBladeMesh = new THREE.Mesh(customBladeGeo, bladeMat);
+      customBladeMesh.castShadow = true;
+      swordGroup.add(customBladeMesh);
+    } else {
+      // Sculpted 4-Faceted Diamond-Section Tapered Blade
+      const baseHalfW =
+        swordStyle === 'estoc'
+          ? 0.018
+          : swordStyle === 'claymore'
+            ? 0.042
+            : swordStyle === 'bastard'
+              ? 0.034
+              : 0.03;
+      const tipHalfW = swordStyle === 'estoc' ? 0.006 : swordStyle === 'claymore' ? 0.023 : 0.015;
+      bladeLen =
+        swordStyle === 'claymore'
+          ? 1.14
+          : swordStyle === 'estoc'
+            ? 1.07
+            : swordStyle === 'gilded'
+              ? 1.06
+              : 1.02;
+      const halfThick = swordStyle === 'estoc' ? 0.013 : 0.01;
+      const shoulderY = bladeLen - 0.15;
+
+      const bPos = [
+        -baseHalfW, 0, 0,
+        0, 0, halfThick,
+        0, shoulderY, halfThick * 0.72,
+        -baseHalfW, 0, 0,
+        0, shoulderY, halfThick * 0.72,
+        -tipHalfW, shoulderY, 0,
+        0, 0, halfThick,
+        baseHalfW, 0, 0,
+        tipHalfW, shoulderY, 0,
+        0, 0, halfThick,
+        tipHalfW, shoulderY, 0,
+        0, shoulderY, halfThick * 0.72,
+        baseHalfW, 0, 0,
+        0, 0, -halfThick,
+        0, shoulderY, -halfThick * 0.72,
+        baseHalfW, 0, 0,
+        0, shoulderY, -halfThick * 0.72,
+        tipHalfW, shoulderY, 0,
+        0, 0, -halfThick,
+        -baseHalfW, 0, 0,
+        -tipHalfW, shoulderY, 0,
+        0, 0, -halfThick,
+        -tipHalfW, shoulderY, 0,
+        0, shoulderY, -halfThick * 0.72,
+        -tipHalfW, shoulderY, 0,
+        0, shoulderY, halfThick * 0.72,
+        0, bladeLen, 0,
+        0, shoulderY, halfThick * 0.72,
+        tipHalfW, shoulderY, 0,
+        0, bladeLen, 0,
+        tipHalfW, shoulderY, 0,
+        0, shoulderY, -halfThick * 0.72,
+        0, bladeLen, 0,
+        0, shoulderY, -halfThick * 0.72,
+        -tipHalfW, shoulderY, 0,
+        0, bladeLen, 0,
+      ];
+      const bladeGeo = track(new THREE.BufferGeometry());
+      bladeGeo.setAttribute('position', new THREE.Float32BufferAttribute(bPos, 3));
+      bladeGeo.computeVertexNormals();
+      bladeGeo.translate(0, 0.09, 0);
+
+      const bladeMesh = new THREE.Mesh(bladeGeo, bladeMat);
+      bladeMesh.castShadow = true;
+      swordGroup.add(bladeMesh);
+    }
+
+    // Flush medial fuller / telegraph accent spine
+    const fuller = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.003, 0.005, bladeLen * 0.72, 4)),
+      fullerMat,
+    );
+    fuller.scale.set(1.2, 1, 2.2);
+    fuller.position.y = 0.09 + bladeLen * 0.38;
+    swordGroup.add(fuller);
+  }
 
   const bladeTipMarker = new THREE.Object3D();
   bladeTipMarker.position.set(0, 0.09 + bladeLen, 0);

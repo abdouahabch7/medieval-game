@@ -4,7 +4,7 @@ import { DuelAudioEngine } from './audio';
 import { ARMORS, WEAPONS } from './gear';
 import { createKnightRig, type KnightRig } from './knightRig';
 import { createParticleSystem, type ParticleSystem } from './particles';
-import { FREE_DUEL_CHALLENGERS, TOURNAMENT_RIVALS } from './rivals';
+import { DEFAULT_GAME_SETTINGS, FREE_DUEL_CHALLENGERS, TOURNAMENT_RIVALS } from './rivals';
 import { createProceduralTextures, type ProceduralTextureSet } from './textures';
 import type {
   ArmorItem,
@@ -14,6 +14,7 @@ import type {
   DuelMode,
   FighterSnapshot,
   GameScreen,
+  GameSettings,
   HudSnapshot,
   RivalConfig,
   Stance,
@@ -109,6 +110,11 @@ export class DuelEngine {
   private duelMode: DuelMode = 'tournament';
   private currentRivalIndex = 0;
   private rivalConfig: RivalConfig = TOURNAMENT_RIVALS[0];
+  private customRivalConfig: RivalConfig | null = null;
+  private settings: GameSettings = {
+    ...DEFAULT_GAME_SETTINGS,
+    keyBindings: { ...DEFAULT_GAME_SETTINGS.keyBindings },
+  };
   private equippedWeapon: WeaponItem = WEAPONS[0];
   private equippedArmor: ArmorItem = ARMORS[0];
   private ai: AiBrain = {
@@ -203,7 +209,7 @@ export class DuelEngine {
       const scene = new THREE.Scene();
       this.scene = scene;
 
-      const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 140);
+      const camera = new THREE.PerspectiveCamera(this.settings.cameraFov, width / height, 0.1, 140);
       camera.position.set(0, 3.2, 8.5);
       this.camera = camera;
 
@@ -232,14 +238,24 @@ export class DuelEngine {
     return this.duelMode === 'free' ? FREE_DUEL_CHALLENGERS : TOURNAMENT_RIVALS;
   }
 
-  private spawnFighters(rivalIndex: number): void {
+  private spawnFighters(rivalIndex: number, overrideRival?: RivalConfig): void {
     if (!this.scene || !this.textures) return;
     if (this.player) this.player.rig.dispose();
     if (this.rival) this.rival.rig.dispose();
 
     const roster = this.getActiveRoster();
-    this.currentRivalIndex = Math.max(0, Math.min(roster.length - 1, rivalIndex));
-    this.rivalConfig = roster[this.currentRivalIndex] ?? roster[0];
+    if (overrideRival) {
+      this.customRivalConfig = overrideRival;
+      this.currentRivalIndex = overrideRival.index;
+      this.rivalConfig = overrideRival;
+    } else if (this.duelMode === 'free' && this.customRivalConfig) {
+      this.currentRivalIndex = this.customRivalConfig.index;
+      this.rivalConfig = this.customRivalConfig;
+    } else {
+      this.customRivalConfig = null;
+      this.currentRivalIndex = Math.max(0, Math.min(roster.length - 1, rivalIndex));
+      this.rivalConfig = roster[this.currentRivalIndex] ?? roster[0];
+    }
 
     const playerMaxHp = 100 + this.equippedArmor.maxHpBonus;
     const playerMaxStam = 100 + this.equippedArmor.maxStaminaBonus;
@@ -336,20 +352,42 @@ export class DuelEngine {
     this.syncFighterTransforms();
   }
 
+  public setSettings(next: GameSettings): void {
+    this.settings = {
+      ...next,
+      keyBindings: { ...next.keyBindings },
+    };
+    if (this.camera) {
+      this.camera.fov = this.settings.cameraFov;
+      this.camera.updateProjectionMatrix();
+    }
+    if (this.renderer && !this.isSoftwareGl) {
+      this.renderer.shadowMap.enabled = this.settings.shadowsEnabled;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+  }
+
   public setLoadout(weapon: WeaponItem, armor: ArmorItem): void {
     this.equippedWeapon = weapon;
     this.equippedArmor = armor;
     if (this.screen === 'title' || this.screen === 'victory' || this.screen === 'defeat') {
-      this.spawnFighters(this.currentRivalIndex);
+      this.spawnFighters(this.currentRivalIndex, this.customRivalConfig ?? undefined);
       this.emitHud();
     }
   }
 
   public selectMatch(mode: DuelMode, index: number): void {
     this.duelMode = mode;
+    this.customRivalConfig = null;
     const roster = this.getActiveRoster();
     const clamped = Math.max(0, Math.min(roster.length - 1, index));
     this.spawnFighters(clamped);
+    this.emitHud();
+  }
+
+  public selectRivalConfig(mode: DuelMode, rival: RivalConfig): void {
+    this.duelMode = mode;
+    this.spawnFighters(rival.index, rival);
     this.emitHud();
   }
 
@@ -357,11 +395,20 @@ export class DuelEngine {
     this.selectMatch(this.duelMode, index);
   }
 
+  public startDuelWithRival(mode: DuelMode, rival: RivalConfig): void {
+    this.duelMode = mode;
+    this.customRivalConfig = rival;
+    this.startDuel(mode, rival.index);
+  }
+
   public startDuel(mode?: DuelMode, rivalIndex?: number): void {
     this.audio.unlock();
     if (mode) this.duelMode = mode;
+    if (this.duelMode === 'tournament') {
+      this.customRivalConfig = null;
+    }
     const targetIdx = typeof rivalIndex === 'number' ? rivalIndex : this.currentRivalIndex;
-    this.spawnFighters(targetIdx);
+    this.spawnFighters(targetIdx, this.customRivalConfig ?? undefined);
 
     this.boutElapsed = 0;
     this.parriesLanded = 0;
@@ -571,26 +618,27 @@ export class DuelEngine {
     this.heldKeys.add(e.code);
 
     if (!e.repeat) {
-      if (e.code === 'KeyQ' || e.code === 'Digit1') {
+      const kb = this.settings.keyBindings;
+      if (e.code === kb.stanceLeft || e.code === 'Digit1') {
         this.setPlayerStance('left');
-      } else if (e.code === 'KeyR' || e.code === 'Digit2') {
+      } else if (e.code === kb.stanceTop || e.code === 'Digit2') {
         this.setPlayerStance('top');
-      } else if (e.code === 'KeyE' || e.code === 'Digit3') {
+      } else if (e.code === kb.stanceRight || e.code === 'Digit3') {
         this.setPlayerStance('right');
-      } else if (e.code === 'Space') {
+      } else if (e.code === kb.dodge) {
         e.preventDefault();
         this.dodgeBufferTimer = 0.16;
-      } else if (e.code === 'KeyF') {
+      } else if (e.code === kb.thrust) {
         this.attackBufferTimer = 0.16;
         this.attackBufferKind = 'thrust';
       } else if (e.code === 'KeyJ') {
         this.attackBufferTimer = 0.16;
         this.attackBufferKind = this.heldKeys.has('ShiftLeft') || this.heldKeys.has('ShiftRight') ? 'heavy' : 'slash';
-      } else if (e.code === 'KeyH') {
+      } else if (e.code === kb.heavy) {
         this.attackBufferTimer = 0.16;
         this.attackBufferKind = 'heavy';
-      } else if (e.code === 'KeyK') {
-        if (!this.heldKeys.has('KeyK')) {
+      } else if (e.code === kb.block) {
+        if (!this.heldKeys.has(kb.block)) {
           this.audio.playRaiseGuard();
         }
         this.player.blockPressedAt = this.elapsed;
@@ -646,8 +694,10 @@ export class DuelEngine {
       this.lastMouseClientY = e.clientY;
     }
 
-    this.mouseAccumX += dx;
-    this.mouseAccumY += dy;
+    const sens = this.settings.mouseSensitivity;
+    const ySign = this.settings.invertGuardY ? -1 : 1;
+    this.mouseAccumX += dx * sens;
+    this.mouseAccumY += dy * sens * ySign;
     const mag = Math.hypot(this.mouseAccumX, this.mouseAccumY);
     if (mag >= 16) {
       const nextStance: Stance =
@@ -860,7 +910,7 @@ export class DuelEngine {
     }
 
     const canAct = p.phase === 'idle' || p.phase === 'block';
-    const wantBlock = (this.rmbHeld || this.heldKeys.has('KeyK')) && !p.isExhausted;
+    const wantBlock = (this.rmbHeld || this.heldKeys.has(this.settings.keyBindings.block)) && !p.isExhausted;
 
     // Buffered dodge
     if (this.dodgeBufferTimer > 0 && canAct) {
@@ -918,12 +968,13 @@ export class DuelEngine {
   }
 
   private computeMoveDirection(f: InternalFighter, out: THREE.Vector3): THREE.Vector3 {
+    const kb = this.settings.keyBindings;
     const forwardInput =
-      (this.heldKeys.has('KeyW') || this.heldKeys.has('ArrowUp') ? 1 : 0) -
-      (this.heldKeys.has('KeyS') || this.heldKeys.has('ArrowDown') ? 1 : 0);
+      (this.heldKeys.has(kb.moveForward) || this.heldKeys.has('ArrowUp') ? 1 : 0) -
+      (this.heldKeys.has(kb.moveBackward) || this.heldKeys.has('ArrowDown') ? 1 : 0);
     const strafeInput =
-      (this.heldKeys.has('KeyD') || this.heldKeys.has('ArrowRight') ? 1 : 0) -
-      (this.heldKeys.has('KeyA') || this.heldKeys.has('ArrowLeft') ? 1 : 0);
+      (this.heldKeys.has(kb.moveRight) || this.heldKeys.has('ArrowRight') ? 1 : 0) -
+      (this.heldKeys.has(kb.moveLeft) || this.heldKeys.has('ArrowLeft') ? 1 : 0);
 
     f.strafeSign = strafeInput;
 

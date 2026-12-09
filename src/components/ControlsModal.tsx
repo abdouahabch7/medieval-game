@@ -1,9 +1,24 @@
-import { Bell, Coins, RotateCcw, Shield, Swords, Volume2, VolumeX, X } from 'lucide-react';
+import {
+  Bell,
+  Coins,
+  Keyboard,
+  RotateCcw,
+  Settings,
+  Shield,
+  Sliders,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { DEFAULT_GAME_SETTINGS, DEFAULT_KEY_BINDINGS } from '../game/rivals';
+import type { GameSettings, KeyBindings } from '../game/types';
 
 interface ControlsModalProps {
   muted: boolean;
   volume: number;
+  settings: GameSettings;
+  onChangeSettings: (next: GameSettings) => void;
   onClose: () => void;
   onToggleMute: () => void;
   onChangeVolume: (next: number) => void;
@@ -13,47 +28,33 @@ interface ControlsModalProps {
   onResetSave: () => void;
 }
 
-const CONTROL_ROWS: Array<{ action: string; binding: string; detail: string }> = [
-  {
-    action: 'Move & Footwork',
-    binding: 'WASD / Arrows',
-    detail: 'Circle your rival while locked on and manage steel-reach distance.',
-  },
-  {
-    action: 'Directional Guard',
-    binding: 'Mouse or Q / R / E',
-    detail: 'Sweep Top, Left, or Right to match incoming angles and set your swing.',
-  },
-  {
-    action: 'Light Slash',
-    binding: 'Left Click',
-    detail: 'Swift directional cut with low stamina cost.',
-  },
-  {
-    action: 'Heavy Cleave',
-    binding: 'Shift + Left Click',
-    detail: 'High-impact strike that crushes blocks and punishes guard breaks.',
-  },
-  {
-    action: 'Quick Thrust',
-    binding: 'F',
-    detail: 'Direct lunge along the center line to catch mid-swing openings.',
-  },
-  {
-    action: 'Block & Timed Parry',
-    binding: 'Hold or Tap RMB (or K)',
-    detail: 'Hold to guard; tap just before steel lands to parry and trigger Riposte.',
-  },
-  {
-    action: 'Sidestep Dodge',
-    binding: 'Space',
-    detail: 'Evade heavy cleaves with brief invulnerability frames.',
-  },
+const KEY_BINDING_ROWS: Array<{ key: keyof KeyBindings; label: string; detail: string }> = [
+  { key: 'moveForward', label: 'Move Forward', detail: 'Advance toward your opponent.' },
+  { key: 'moveBackward', label: 'Move Backward', detail: 'Step back to create spacing.' },
+  { key: 'moveLeft', label: 'Strafe Left', detail: 'Circle left around the duelists’ center.' },
+  { key: 'moveRight', label: 'Strafe Right', detail: 'Circle right around the duelists’ center.' },
+  { key: 'stanceLeft', label: 'Left Guard', detail: 'Set blade guard to the left side.' },
+  { key: 'stanceTop', label: 'Top Guard', detail: 'Set blade guard overhead.' },
+  { key: 'stanceRight', label: 'Right Guard', detail: 'Set blade guard to the right side.' },
+  { key: 'thrust', label: 'Quick Thrust', detail: 'Direct center-line lunge.' },
+  { key: 'heavy', label: 'Heavy Cleave', detail: 'Guard-crushing heavy swing (or Shift + LMB).' },
+  { key: 'dodge', label: 'Sidestep Dodge', detail: 'Quick evasive step with brief invulnerability.' },
+  { key: 'block', label: 'Block / Timed Parry', detail: 'Hold to block or tap just before impact (or RMB).' },
 ];
+
+function formatKeyCode(code: string): string {
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code === 'Space') return 'Space';
+  if (code === 'ShiftLeft' || code === 'ShiftRight') return 'Shift';
+  return code;
+}
 
 export function ControlsModal({
   muted,
   volume,
+  settings,
+  onChangeSettings,
   onClose,
   onToggleMute,
   onChangeVolume,
@@ -63,16 +64,36 @@ export function ControlsModal({
   onResetSave,
 }: ControlsModalProps) {
   const [confirmReset, setConfirmReset] = useState(false);
+  const [listeningKey, setListeningKey] = useState<keyof KeyBindings | null>(null);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (listeningKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.code === 'Escape') {
+          setListeningKey(null);
+          return;
+        }
+        onChangeSettings({
+          ...settings,
+          keyBindings: {
+            ...settings.keyBindings,
+            [listeningKey]: e.code,
+          },
+        });
+        setListeningKey(null);
+        return;
+      }
+
       if (e.code === 'Escape') {
         e.preventDefault();
         onClose();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [listeningKey, settings, onChangeSettings, onClose]);
 
   const volumePercent = Math.round(volume * 100);
 
@@ -83,7 +104,7 @@ export function ControlsModal({
       aria-modal="true"
       aria-labelledby="controls-modal-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !listeningKey) onClose();
       }}
     >
       <div className="w-full max-w-3xl max-h-[90vh] flex flex-col bg-[#1B1612] border border-[#D4A24C]/40 rounded-xl shadow-2xl overflow-hidden">
@@ -91,17 +112,17 @@ export function ControlsModal({
         <div className="flex items-center justify-between gap-4 px-6 py-4 border-b border-[#F5EFE6]/10 bg-[#16120F]">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-lg bg-[#2A221B] border border-[#D4A24C]/40 flex items-center justify-center text-[#D4A24C]">
-              <Swords className="w-4 h-4" />
+              <Settings className="w-4 h-4" />
             </div>
             <div>
               <h2
                 id="controls-modal-title"
                 className="font-[var(--font-display)] text-2xl font-semibold text-[#F5EFE6]"
               >
-                Combat Guide &amp; Acoustics
+                Settings &amp; Controls
               </h2>
               <p className="text-xs text-[#C8BCAA]">
-                Swordplay fundamentals, controls, and cloister sound mix
+                Customize keybindings, mouse guard, camera, graphics, and audio
               </p>
             </div>
           </div>
@@ -109,7 +130,7 @@ export function ControlsModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Combat Guide"
+            aria-label="Close Settings"
             className="w-9 h-9 rounded-lg bg-[#251E18] hover:bg-[#322820] border border-[#F5EFE6]/15 text-[#E5DDD0] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -117,6 +138,171 @@ export function ControlsModal({
         </div>
 
         <div className="overflow-y-auto p-6 space-y-6">
+          {/* Gameplay, Camera & Graphics Settings */}
+          <section className="rounded-xl border border-[#D4A24C]/28 bg-[#221C16] p-4 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-[#D4A24C]" />
+                <h3 className="text-sm font-semibold text-[#F5EFE6]">
+                  Camera, Mouse &amp; Graphics
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeSettings({
+                    ...DEFAULT_GAME_SETTINGS,
+                    keyBindings: { ...settings.keyBindings },
+                  })
+                }
+                className="text-xs text-[#D4A24C] hover:text-[#F4D99B] cursor-pointer"
+              >
+                Reset Defaults
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="rounded-lg bg-[#16120F] border border-[#F5EFE6]/10 p-3">
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <label htmlFor="mouse-sens-slider" className="text-[#E5DDD0]">
+                    Mouse Guard Sensitivity
+                  </label>
+                  <span className="font-[var(--font-mono)] text-[#F4D99B] tabular-nums">
+                    {settings.mouseSensitivity.toFixed(1)}x
+                  </span>
+                </div>
+                <input
+                  id="mouse-sens-slider"
+                  type="range"
+                  min={0.4}
+                  max={2.2}
+                  step={0.1}
+                  value={settings.mouseSensitivity}
+                  onChange={(e) =>
+                    onChangeSettings({ ...settings, mouseSensitivity: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#D4A24C] cursor-pointer"
+                />
+              </div>
+
+              <div className="rounded-lg bg-[#16120F] border border-[#F5EFE6]/10 p-3">
+                <div className="flex items-center justify-between text-xs mb-2">
+                  <label htmlFor="fov-slider" className="text-[#E5DDD0]">
+                    Camera Field of View
+                  </label>
+                  <span className="font-[var(--font-mono)] text-[#F4D99B] tabular-nums">
+                    {settings.cameraFov}°
+                  </span>
+                </div>
+                <input
+                  id="fov-slider"
+                  type="range"
+                  min={44}
+                  max={70}
+                  step={1}
+                  value={settings.cameraFov}
+                  onChange={(e) =>
+                    onChangeSettings({ ...settings, cameraFov: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#D4A24C] cursor-pointer"
+                />
+              </div>
+
+              <label className="rounded-lg bg-[#16120F] border border-[#F5EFE6]/10 p-3 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-xs font-medium text-[#E5DDD0]">Invert Mouse Guard Y</div>
+                  <div className="text-[11px] text-[#9B9080]">Flip vertical mouse motion for Top guard</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.invertGuardY}
+                  onChange={(e) =>
+                    onChangeSettings({ ...settings, invertGuardY: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-[#D4A24C] cursor-pointer"
+                />
+              </label>
+
+              <label className="rounded-lg bg-[#16120F] border border-[#F5EFE6]/10 p-3 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <div className="text-xs font-medium text-[#E5DDD0]">Courtyard Shadows</div>
+                  <div className="text-[11px] text-[#9B9080]">Disable for higher FPS on light GPUs</div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={settings.shadowsEnabled}
+                  onChange={(e) =>
+                    onChangeSettings({ ...settings, shadowsEnabled: e.target.checked })
+                  }
+                  className="w-4 h-4 accent-[#D4A24C] cursor-pointer"
+                />
+              </label>
+            </div>
+          </section>
+
+          {/* Remappable Keybindings */}
+          <section>
+            <div className="flex items-center justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2">
+                <Keyboard className="w-4 h-4 text-[#D4A24C]" />
+                <h3 className="text-sm font-semibold text-[#F5EFE6]">
+                  Keyboard Controls (Click a Key to Rebind)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeSettings({
+                    ...settings,
+                    keyBindings: { ...DEFAULT_KEY_BINDINGS },
+                  })
+                }
+                className="text-xs text-[#D4A24C] hover:text-[#F4D99B] cursor-pointer"
+              >
+                Reset Keybindings
+              </button>
+            </div>
+
+            <div className="divide-y divide-[#F5EFE6]/10 rounded-xl border border-[#F5EFE6]/12 bg-[#16120F]">
+              {KEY_BINDING_ROWS.map((row) => {
+                const isListening = listeningKey === row.key;
+                return (
+                  <div
+                    key={row.key}
+                    className="px-4 py-2.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-[#F5EFE6]">{row.label}</div>
+                      <div className="text-xs text-[#B8AC99]">{row.detail}</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setListeningKey(isListening ? null : row.key)}
+                      className={`min-w-[96px] px-3 py-1.5 rounded-lg border text-xs font-[var(--font-mono)] transition-colors cursor-pointer shrink-0 ${
+                        isListening
+                          ? 'bg-[#D4A24C] border-[#F4D99B] text-[#1C1814] font-semibold animate-pulse'
+                          : 'bg-[#261F18] hover:bg-[#322820] border-[#D4A24C]/35 text-[#F4D99B]'
+                      }`}
+                    >
+                      {isListening ? 'Press Key...' : formatKeyCode(settings.keyBindings[row.key])}
+                    </button>
+                  </div>
+                );
+              })}
+              <div className="px-4 py-2.5 flex items-center justify-between gap-3 bg-[#1B1612]/60">
+                <div>
+                  <div className="text-sm font-medium text-[#F5EFE6]">Mouse Attacks &amp; Guard</div>
+                  <div className="text-xs text-[#B8AC99]">
+                    Left Click: Slash · Shift + Left Click: Heavy · Right Click: Block / Parry
+                  </div>
+                </div>
+                <span className="text-xs font-[var(--font-mono)] text-[#9B9080] shrink-0">
+                  Mouse
+                </span>
+              </div>
+            </div>
+          </section>
+
           {/* Audio Controls Section */}
           <section className="rounded-xl border border-[#D4A24C]/28 bg-[#221C16] p-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -194,29 +380,6 @@ export function ControlsModal({
             </div>
           </section>
 
-          {/* Controls Table */}
-          <section>
-            <h3 className="text-sm font-semibold text-[#F5EFE6] mb-3">
-              Swordplay &amp; Lock-On Controls
-            </h3>
-            <div className="divide-y divide-[#F5EFE6]/10 rounded-xl border border-[#F5EFE6]/12 bg-[#16120F]">
-              {CONTROL_ROWS.map((row) => (
-                <div
-                  key={row.action}
-                  className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5"
-                >
-                  <div>
-                    <div className="text-sm font-medium text-[#F5EFE6]">{row.action}</div>
-                    <div className="text-xs text-[#B8AC99] mt-0.5">{row.detail}</div>
-                  </div>
-                  <div className="text-xs font-[var(--font-mono)] text-[#F4D99B] whitespace-nowrap shrink-0">
-                    {row.binding}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-
           {/* Save Data Management */}
           <section className="rounded-xl border border-[#F5EFE6]/12 bg-[#16120F] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
@@ -248,29 +411,14 @@ export function ControlsModal({
                   onClick={() => {
                     onResetSave();
                     setConfirmReset(false);
-                    onClose();
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-[#A93B28] hover:bg-[#C24732] text-xs font-semibold text-[#F5EFE6] cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-[#C7543C] hover:bg-[#D9654D] text-xs font-semibold text-[#F5EFE6] cursor-pointer"
                 >
                   Confirm Reset
                 </button>
               </div>
             )}
           </section>
-        </div>
-
-        {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-[#F5EFE6]/10 bg-[#16120F] flex items-center justify-between gap-4">
-          <span className="text-xs text-[#B8AC99]">
-            Press Esc during any duel to pause or adjust guard lock-on.
-          </span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-5 py-2 rounded-lg bg-[#D4A24C] hover:bg-[#E2B25F] text-[#1C1814] font-semibold text-sm cursor-pointer whitespace-nowrap shrink-0"
-          >
-            Done
-          </button>
         </div>
       </div>
     </div>

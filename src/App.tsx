@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArmoryModal } from './components/ArmoryModal';
 import { ControlsModal } from './components/ControlsModal';
 import { DuelHud } from './components/DuelHud';
-import { MainMenuOverlay } from './components/MainMenuOverlay';
+import { MainMenuOverlay, type MainMenuView } from './components/MainMenuOverlay';
 import { OutcomeModal } from './components/OutcomeModal';
 import { TitleOverlay } from './components/TitleOverlay';
 import { DuelEngine } from './game/duelEngine';
 import { getArmorById, getWeaponById } from './game/gear';
 import {
-  FREE_DUEL_CHALLENGERS,
+  advanceBracketOnWin,
+  createInitialBracket,
+  eliminateBracketOnLoss,
+  generateFreeChallenger,
+  loadGameSettings,
   loadTournamentSave,
   resetTournamentSave,
+  saveGameSettings,
   saveTournamentSave,
   TOURNAMENT_RIVALS,
 } from './game/rivals';
@@ -18,6 +23,7 @@ import type {
   ArmorItem,
   BoutRewardSummary,
   DuelMode,
+  GameSettings,
   HudSnapshot,
   RivalConfig,
   TournamentSave,
@@ -73,19 +79,24 @@ export default function App() {
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [save, setSave] = useState<TournamentSave>(() => loadTournamentSave());
-  const [menuView, setMenuView] = useState<'main' | 'lists'>('main');
+  const [settings, setSettings] = useState<GameSettings>(() => loadGameSettings());
+  const [menuView, setMenuView] = useState<MainMenuView | 'lists'>('main');
   const [duelMode, setDuelMode] = useState<DuelMode>('tournament');
-  const [tournamentIndex, setTournamentIndex] = useState<number>(
-    () => loadTournamentSave().unlockedIndex,
-  );
-  const [freeIndex, setFreeIndex] = useState<number>(0);
+  const [freeChallengerSeed, setFreeChallengerSeed] = useState<number>(1);
   const [armoryOpen, setArmoryOpen] = useState(false);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [lastReward, setLastReward] = useState<BoutRewardSummary | null>(null);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(0.85);
 
-  const selectedRivalIndex = duelMode === 'free' ? freeIndex : tournamentIndex;
+  const bracket = useMemo(() => save.bracket ?? createInitialBracket(), [save.bracket]);
+  const currentTournamentRival =
+    TOURNAMENT_RIVALS[bracket.currentOpponentIndex] ?? TOURNAMENT_RIVALS[0];
+  const currentFreeChallenger = useMemo(
+    () => generateFreeChallenger(freeChallengerSeed, save.freeDuelWins),
+    [freeChallengerSeed, save.freeDuelWins],
+  );
+  const activeRival = duelMode === 'free' ? currentFreeChallenger : currentTournamentRival;
 
   const handleMatchFinish = useCallback(
     (won: boolean, mode: DuelMode, rival: RivalConfig, elapsedSec: number, parries: number) => {
@@ -108,6 +119,14 @@ export default function App() {
           firstClearBonus,
         });
 
+        const currentBracket = prev.bracket ?? createInitialBracket();
+        const nextBracket =
+          mode === 'tournament'
+            ? won
+              ? advanceBracketOnWin(currentBracket)
+              : eliminateBracketOnLoss(currentBracket)
+            : currentBracket;
+
         const next: TournamentSave = {
           ...prev,
           florins: prev.florins + totalFlorins,
@@ -117,6 +136,7 @@ export default function App() {
               : prev.unlockedIndex,
           freeDuelWins: won && mode === 'free' ? prev.freeDuelWins + 1 : prev.freeDuelWins,
           records: { ...prev.records },
+          bracket: nextBracket,
         };
 
         if (won) {
@@ -142,16 +162,19 @@ export default function App() {
     if (!mount) return;
 
     const initialSave = loadTournamentSave();
+    const initialSettings = loadGameSettings();
+    const initialBracket = initialSave.bracket ?? createInitialBracket();
     const engine = new DuelEngine(
       mount,
       (snapshot) => setHud(snapshot),
       handleMatchFinish,
     );
+    engine.setSettings(initialSettings);
     engine.setLoadout(
       getWeaponById(initialSave.equippedWeaponId),
       getArmorById(initialSave.equippedArmorId),
     );
-    engine.selectMatch('tournament', initialSave.unlockedIndex);
+    engine.selectMatch('tournament', initialBracket.currentOpponentIndex);
     engineRef.current = engine;
 
     return () => {
@@ -169,14 +192,23 @@ export default function App() {
     );
   }, [save.equippedWeaponId, save.equippedArmorId]);
 
+  const handleChangeSettings = useCallback((next: GameSettings) => {
+    setSettings(next);
+    saveGameSettings(next);
+    engineRef.current?.setSettings(next);
+  }, []);
+
   const handleChangeMode = useCallback(
     (nextMode: DuelMode) => {
       engineRef.current?.audio.playUiClick();
       setDuelMode(nextMode);
-      const nextIdx = nextMode === 'free' ? freeIndex : tournamentIndex;
-      engineRef.current?.selectMatch(nextMode, nextIdx);
+      if (nextMode === 'free') {
+        engineRef.current?.selectRivalConfig('free', currentFreeChallenger);
+      } else {
+        engineRef.current?.selectMatch('tournament', bracket.currentOpponentIndex);
+      }
     },
-    [freeIndex, tournamentIndex],
+    [currentFreeChallenger, bracket.currentOpponentIndex],
   );
 
   const handleEnterLists = useCallback(
@@ -184,48 +216,57 @@ export default function App() {
       engineRef.current?.audio.playUiClick();
       setDuelMode(mode);
       setMenuView('lists');
-      const nextIdx = mode === 'free' ? freeIndex : tournamentIndex;
-      engineRef.current?.selectMatch(mode, nextIdx);
+      if (mode === 'free') {
+        engineRef.current?.selectRivalConfig('free', currentFreeChallenger);
+      } else {
+        engineRef.current?.selectMatch('tournament', bracket.currentOpponentIndex);
+      }
     },
-    [freeIndex, tournamentIndex],
+    [currentFreeChallenger, bracket.currentOpponentIndex],
   );
 
   const handleBackToMenu = useCallback(() => {
     engineRef.current?.audio.playUiClick();
-    setMenuView('main');
+    setMenuView('play');
   }, []);
 
-  const handleSelectRival = useCallback(
-    (index: number) => {
-      engineRef.current?.audio.playUiClick();
-      if (duelMode === 'free') {
-        setFreeIndex(index);
-      } else {
-        setTournamentIndex(index);
-      }
-      engineRef.current?.selectMatch(duelMode, index);
-    },
-    [duelMode],
-  );
+  const handleNewFreeChallenger = useCallback(() => {
+    engineRef.current?.audio.playUiClick();
+    const nextSeed = freeChallengerSeed + 1;
+    setFreeChallengerSeed(nextSeed);
+    const nextChallenger = generateFreeChallenger(nextSeed, save.freeDuelWins);
+    engineRef.current?.selectRivalConfig('free', nextChallenger);
+  }, [freeChallengerSeed, save.freeDuelWins]);
+
+  const handleNewTournament = useCallback(() => {
+    engineRef.current?.audio.playUiClick();
+    const freshBracket = createInitialBracket();
+    setSave((prev) => {
+      const next: TournamentSave = { ...prev, bracket: freshBracket };
+      saveTournamentSave(next);
+      return next;
+    });
+    setLastReward(null);
+    setDuelMode('tournament');
+    setMenuView('lists');
+    engineRef.current?.returnToTitle();
+    engineRef.current?.selectMatch('tournament', 0);
+  }, []);
 
   const handleStartDuel = useCallback(() => {
     setLastReward(null);
-    engineRef.current?.startDuel(duelMode, selectedRivalIndex);
-  }, [duelMode, selectedRivalIndex]);
-
-  const handleQuickPlay = useCallback(() => {
-    setLastReward(null);
-    setDuelMode('tournament');
-    setTournamentIndex(save.unlockedIndex);
-    engineRef.current?.startDuel('tournament', save.unlockedIndex);
-  }, [save.unlockedIndex]);
+    if (duelMode === 'free') {
+      engineRef.current?.startDuelWithRival('free', currentFreeChallenger);
+    } else {
+      engineRef.current?.startDuel('tournament', bracket.currentOpponentIndex);
+    }
+  }, [duelMode, currentFreeChallenger, bracket.currentOpponentIndex]);
 
   const handleResetSave = useCallback(() => {
     const fresh = resetTournamentSave();
     setSave(fresh);
     setDuelMode('tournament');
-    setTournamentIndex(0);
-    setFreeIndex(0);
+    setFreeChallengerSeed(1);
     setLastReward(null);
     engineRef.current?.setLoadout(
       getWeaponById(fresh.equippedWeaponId),
@@ -334,20 +375,24 @@ export default function App() {
 
   const handleRematch = useCallback(() => {
     setLastReward(null);
-    engineRef.current?.startDuel(hud.duelMode, hud.rivalIndex);
-  }, [hud.duelMode, hud.rivalIndex]);
+    if (hud.duelMode === 'free') {
+      engineRef.current?.startDuelWithRival('free', currentFreeChallenger);
+    } else {
+      engineRef.current?.startDuel(hud.duelMode, hud.rivalIndex);
+    }
+  }, [hud.duelMode, hud.rivalIndex, currentFreeChallenger]);
 
   const handleNextRival = useCallback(() => {
-    const roster = hud.duelMode === 'free' ? FREE_DUEL_CHALLENGERS : TOURNAMENT_RIVALS;
-    const nextIdx = Math.min(roster.length - 1, hud.rivalIndex + 1);
-    if (hud.duelMode === 'free') {
-      setFreeIndex(nextIdx);
-    } else {
-      setTournamentIndex(nextIdx);
-    }
     setLastReward(null);
-    engineRef.current?.startDuel(hud.duelMode, nextIdx);
-  }, [hud.duelMode, hud.rivalIndex]);
+    if (hud.duelMode === 'free') {
+      const nextSeed = freeChallengerSeed + 1;
+      setFreeChallengerSeed(nextSeed);
+      const nextChallenger = generateFreeChallenger(nextSeed, save.freeDuelWins);
+      engineRef.current?.startDuelWithRival('free', nextChallenger);
+    } else {
+      engineRef.current?.startDuel('tournament', bracket.currentOpponentIndex);
+    }
+  }, [hud.duelMode, freeChallengerSeed, save.freeDuelWins, bracket.currentOpponentIndex]);
 
   const handleReturnToTitle = useCallback(() => {
     engineRef.current?.audio.playUiClick();
@@ -370,12 +415,20 @@ export default function App() {
       if (menuView === 'main') {
         if (e.code === 'Enter') {
           e.preventDefault();
-          handleQuickPlay();
+          setMenuView('play');
+        }
+        return;
+      }
+      if (menuView === 'play' || menuView === 'quit') {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          setMenuView('main');
         }
         return;
       }
 
       if (e.code === 'Enter' || e.code === 'Space') {
+        if (duelMode === 'tournament' && (bracket.eliminated || bracket.champion)) return;
         e.preventDefault();
         handleStartDuel();
       } else if (e.code === 'Escape') {
@@ -390,7 +443,9 @@ export default function App() {
     armoryOpen,
     controlsOpen,
     menuView,
-    handleQuickPlay,
+    duelMode,
+    bracket.eliminated,
+    bracket.champion,
     handleStartDuel,
     handleBackToMenu,
   ]);
@@ -414,14 +469,15 @@ export default function App() {
         </div>
       )}
 
-      {hud.screen === 'title' && menuView === 'main' && (
+      {hud.screen === 'title' && menuView !== 'lists' && (
         <MainMenuOverlay
+          menuView={menuView}
           save={save}
           muted={muted}
-          onQuickPlay={handleQuickPlay}
+          onChangeMenuView={setMenuView}
           onEnterLists={handleEnterLists}
           onOpenArmory={handleOpenArmory}
-          onOpenControls={handleOpenControls}
+          onOpenSettings={handleOpenControls}
           onToggleMute={handleToggleMute}
         />
       )}
@@ -429,11 +485,12 @@ export default function App() {
       {hud.screen === 'title' && menuView === 'lists' && (
         <TitleOverlay
           duelMode={duelMode}
-          selectedRivalIndex={selectedRivalIndex}
+          selectedRival={activeRival}
           save={save}
           muted={muted}
           onChangeMode={handleChangeMode}
-          onSelectRival={handleSelectRival}
+          onNewFreeChallenger={handleNewFreeChallenger}
+          onNewTournament={handleNewTournament}
           onStartDuel={handleStartDuel}
           onOpenArmory={handleOpenArmory}
           onToggleMute={handleToggleMute}
@@ -453,11 +510,14 @@ export default function App() {
       {(hud.screen === 'paused' || hud.screen === 'victory' || hud.screen === 'defeat') && (
         <OutcomeModal
           hud={hud}
+          activeRival={activeRival}
+          bracket={bracket}
           reward={lastReward}
           florins={save.florins}
           onResume={handleResume}
           onRematch={handleRematch}
           onNextRival={handleNextRival}
+          onNewTournament={handleNewTournament}
           onOpenArmory={handleOpenArmory}
           onReturnToTitle={handleReturnToTitle}
           onReturnToMainMenu={handleReturnToMainMenu}
@@ -480,6 +540,8 @@ export default function App() {
         <ControlsModal
           muted={muted}
           volume={volume}
+          settings={settings}
+          onChangeSettings={handleChangeSettings}
           onClose={() => {
             engineRef.current?.audio.playUiClick();
             setControlsOpen(false);

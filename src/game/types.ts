@@ -21,7 +21,44 @@ export type CrestShape = 'sun' | 'willow' | 'tower' | 'crescent' | 'chalice';
 
 export type HelmStyle = 'open' | 'pointed' | 'greathelm' | 'sallet' | 'crowned';
 
-export type WeaponStyle = 'arming' | 'bastard' | 'estoc' | 'claymore' | 'gilded';
+export type WeaponStyle =
+  | 'arming'
+  | 'bastard'
+  | 'estoc'
+  | 'claymore'
+  | 'gilded'
+  | 'falchion'
+  | 'battleaxe'
+  | 'morningstar'
+  | 'sabre'
+  | 'beardedaxe'
+  | 'warhammer'
+  | 'flamberge'
+  | 'executioner'
+  | 'halberd'
+  | 'greataxe';
+
+export interface KeyBindings {
+  moveForward: string;
+  moveBackward: string;
+  moveLeft: string;
+  moveRight: string;
+  stanceLeft: string;
+  stanceTop: string;
+  stanceRight: string;
+  thrust: string;
+  heavy: string;
+  dodge: string;
+  block: string;
+}
+
+export interface GameSettings {
+  mouseSensitivity: number;
+  invertGuardY: boolean;
+  cameraFov: number;
+  shadowsEnabled: boolean;
+  keyBindings: KeyBindings;
+}
 
 export interface WeaponItem {
   id: string;
@@ -139,8 +176,16 @@ export interface RivalRecord {
   bestParries: number;
 }
 
+export interface TournamentBracketState {
+  round: number; // 1..5 (Round of 25 -> Round of 16 -> Quarterfinals -> Semifinals -> Grand Final)
+  aliveIndices: number[]; // indices into TOURNAMENT_RIVALS still in bracket (-1 = player)
+  currentOpponentIndex: number;
+  eliminated: boolean;
+  champion: boolean;
+}
+
 export interface TournamentSave {
-  unlockedIndex: number; // 0..4
+  unlockedIndex: number; // 0..24
   florins: number;
   unlockedWeapons: string[];
   unlockedArmors: string[];
@@ -148,4 +193,5 @@ export interface TournamentSave {
   equippedArmorId: string;
   freeDuelWins: number;
   records: Record<string, RivalRecord>;
+  bracket?: TournamentBracketState;
 }

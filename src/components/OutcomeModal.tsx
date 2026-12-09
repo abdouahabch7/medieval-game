@@ -1,15 +1,23 @@
 import { ArrowRight, Coins, Play, RotateCcw, Shield, Trophy } from 'lucide-react';
-import { FREE_DUEL_CHALLENGERS, TOURNAMENT_RIVALS } from '../game/rivals';
-import type { BoutRewardSummary, HudSnapshot } from '../game/types';
+import { getBracketRoundLabel } from '../game/rivals';
+import type {
+  BoutRewardSummary,
+  HudSnapshot,
+  RivalConfig,
+  TournamentBracketState,
+} from '../game/types';
 import { HeraldicCrest } from './HeraldicCrest';
 
 interface OutcomeModalProps {
   hud: HudSnapshot;
+  activeRival: RivalConfig;
+  bracket?: TournamentBracketState;
   reward: BoutRewardSummary | null;
   florins: number;
   onResume: () => void;
   onRematch: () => void;
   onNextRival: () => void;
+  onNewTournament: () => void;
   onOpenArmory: () => void;
   onReturnToTitle: () => void;
   onReturnToMainMenu: () => void;
@@ -23,18 +31,19 @@ function formatDuration(sec: number): string {
 
 export function OutcomeModal({
   hud,
+  activeRival,
+  bracket,
   reward,
   florins,
   onResume,
   onRematch,
   onNextRival,
+  onNewTournament,
   onOpenArmory,
   onReturnToTitle,
   onReturnToMainMenu,
 }: OutcomeModalProps) {
-  const roster = hud.duelMode === 'free' ? FREE_DUEL_CHALLENGERS : TOURNAMENT_RIVALS;
-  const rival = roster[hud.rivalIndex] ?? roster[0];
-  const hasNextRival = hud.rivalIndex < roster.length - 1;
+  const rival = activeRival;
 
   if (hud.screen === 'paused') {
     return (
@@ -111,7 +120,11 @@ export function OutcomeModal({
   }
 
   const isVictory = hud.screen === 'victory';
-  const isTournamentComplete = hud.duelMode === 'tournament' && isVictory && !hasNextRival;
+  const isTournament = hud.duelMode === 'tournament';
+  const isTournamentComplete = isTournament && isVictory && Boolean(bracket?.champion);
+  const isEliminated = isTournament && !isVictory;
+  const canAdvanceTournament = isTournament && isVictory && !isTournamentComplete;
+  const nextRoundLabel = bracket ? getBracketRoundLabel(bracket.round) : 'Next Round';
 
   return (
     <div className="fixed inset-0 z-20 flex items-center justify-center bg-[#120F0C]/65 p-6">
@@ -127,12 +140,14 @@ export function OutcomeModal({
           <div className="min-w-0">
             <p className="text-xs font-medium text-[#D4A24C]">
               {isTournamentComplete
-                ? 'Grand Champion of Saint-Aurelian'
-                : isVictory
-                  ? hud.duelMode === 'free'
-                    ? 'Free Duel Won'
-                    : 'Bout Won'
-                  : 'Bout Yielded'}
+                ? 'Grand Champion of the 25 Lists'
+                : isEliminated
+                  ? `Eliminated in ${getBracketRoundLabel(bracket?.round ?? 1)}`
+                  : isVictory
+                    ? hud.duelMode === 'free'
+                      ? 'Free Duel Won'
+                      : 'Bracket Bout Won'
+                    : 'Free Duel Yielded'}
             </p>
             <h2 className="font-[var(--font-display)] text-2xl font-semibold text-[#F5EFE6] truncate">
               {isVictory ? `${rival.name} Salutes You` : `${rival.name} Prevails`}
@@ -193,28 +208,37 @@ export function OutcomeModal({
         )}
 
         <div className="mt-5 flex flex-col gap-2.5">
-          {isVictory && hasNextRival ? (
+          {hud.duelMode === 'free' ? (
             <button
               type="button"
               onClick={onNextRival}
               className="w-full inline-flex items-center justify-center gap-2 bg-[#D4A24C] hover:bg-[#E2B25F] text-[#1C1814] font-semibold text-sm px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
             >
-              <span>Challenge {roster[hud.rivalIndex + 1].name}</span>
+              <span>{isVictory ? 'Next Challenger' : 'New Challenger'}</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          ) : canAdvanceTournament ? (
+            <button
+              type="button"
+              onClick={onNextRival}
+              className="w-full inline-flex items-center justify-center gap-2 bg-[#D4A24C] hover:bg-[#E2B25F] text-[#1C1814] font-semibold text-sm px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
+            >
+              <span>Advance to {nextRoundLabel}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           ) : (
             <button
               type="button"
-              onClick={onRematch}
+              onClick={onNewTournament}
               className="w-full inline-flex items-center justify-center gap-2 bg-[#D4A24C] hover:bg-[#E2B25F] text-[#1C1814] font-semibold text-sm px-4 py-2.5 rounded-lg transition-colors cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Rematch {rival.name}</span>
+              <span>Start New 25-Player Tournament</span>
             </button>
           )}
 
           <div className="grid grid-cols-2 gap-2.5">
-            {isVictory && hasNextRival ? (
+            {hud.duelMode === 'free' ? (
               <button
                 type="button"
                 onClick={onRematch}
@@ -243,7 +267,7 @@ export function OutcomeModal({
             </button>
           </div>
 
-          {isVictory && hasNextRival && (
+          {(hud.duelMode === 'free' || canAdvanceTournament) && (
             <button
               type="button"
               onClick={onOpenArmory}
