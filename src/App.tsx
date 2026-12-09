@@ -10,6 +10,7 @@ import { getArmorById, getWeaponById } from './game/gear';
 import {
   FREE_DUEL_CHALLENGERS,
   loadTournamentSave,
+  resetTournamentSave,
   saveTournamentSave,
   TOURNAMENT_RIVALS,
 } from './game/rivals';
@@ -212,6 +213,27 @@ export default function App() {
     engineRef.current?.startDuel(duelMode, selectedRivalIndex);
   }, [duelMode, selectedRivalIndex]);
 
+  const handleQuickPlay = useCallback(() => {
+    setLastReward(null);
+    setDuelMode('tournament');
+    setTournamentIndex(save.unlockedIndex);
+    engineRef.current?.startDuel('tournament', save.unlockedIndex);
+  }, [save.unlockedIndex]);
+
+  const handleResetSave = useCallback(() => {
+    const fresh = resetTournamentSave();
+    setSave(fresh);
+    setDuelMode('tournament');
+    setTournamentIndex(0);
+    setFreeIndex(0);
+    setLastReward(null);
+    engineRef.current?.setLoadout(
+      getWeaponById(fresh.equippedWeaponId),
+      getArmorById(fresh.equippedArmorId),
+    );
+    engineRef.current?.selectMatch('tournament', 0);
+  }, []);
+
   const handleBuyOrEquipWeapon = useCallback(
     (weapon: WeaponItem) => {
       const alreadyOwned = save.unlockedWeapons.includes(weapon.id);
@@ -348,7 +370,7 @@ export default function App() {
       if (menuView === 'main') {
         if (e.code === 'Enter') {
           e.preventDefault();
-          handleEnterLists('tournament');
+          handleQuickPlay();
         }
         return;
       }
@@ -368,7 +390,7 @@ export default function App() {
     armoryOpen,
     controlsOpen,
     menuView,
-    handleEnterLists,
+    handleQuickPlay,
     handleStartDuel,
     handleBackToMenu,
   ]);
@@ -396,6 +418,7 @@ export default function App() {
         <MainMenuOverlay
           save={save}
           muted={muted}
+          onQuickPlay={handleQuickPlay}
           onEnterLists={handleEnterLists}
           onOpenArmory={handleOpenArmory}
           onOpenControls={handleOpenControls}
@@ -475,6 +498,7 @@ export default function App() {
             engineRef.current?.audio.unlock();
             engineRef.current?.audio.playCoinForge();
           }}
+          onResetSave={handleResetSave}
         />
       )}
     </main>

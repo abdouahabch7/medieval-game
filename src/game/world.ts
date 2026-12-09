@@ -24,10 +24,60 @@ export function createCloisterWorld(
   const group = new THREE.Group();
   const arenaRadius = 7.6;
 
-  // Warm golden-hour horizon sky & matched fog
-  const horizonColor = new THREE.Color('#eadbc6');
+  // Shared materials & geometry tracker (for clean disposal)
+  const disposables: Array<{ dispose: () => void }> = [];
+  const track = <T extends { dispose: () => void }>(item: T): T => {
+    disposables.push(item);
+    return item;
+  };
+
+  // Warm golden-hour sky dome & matched atmospheric fog
+  const horizonColor = new THREE.Color('#eedcc3');
   scene.background = horizonColor;
-  scene.fog = new THREE.FogExp2('#eadbc6', 0.0155);
+  scene.fog = new THREE.FogExp2('#ead9c1', 0.0115);
+
+  const skyGeo = track(new THREE.SphereGeometry(125, 32, 20));
+  const skyMat = track(
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTopColor: { value: new THREE.Color('#6f9cc4') },
+        uMidColor: { value: new THREE.Color('#b8cde0') },
+        uHorizonColor: { value: new THREE.Color('#f2dfc4') },
+        uSunDir: { value: new THREE.Vector3(16, 22, 12).normalize() },
+        uSunColor: { value: new THREE.Color('#fff4d4') },
+      },
+      vertexShader: /* glsl */ `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 worldPos = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(worldPos.xyz);
+          gl_Position = projectionMatrix * viewMatrix * worldPos;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uTopColor;
+        uniform vec3 uMidColor;
+        uniform vec3 uHorizonColor;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunColor;
+        varying vec3 vWorldDir;
+        void main() {
+          float h = clamp(vWorldDir.y, 0.0, 1.0);
+          vec3 col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));
+          col = mix(col, uTopColor, smoothstep(0.24, 0.85, h));
+          float sunAmt = max(dot(normalize(vWorldDir), uSunDir), 0.0);
+          col += uSunColor * pow(sunAmt, 14.0) * 0.24;
+          col += uSunColor * pow(sunAmt, 180.0) * 0.65;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    }),
+  );
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  group.add(skyDome);
 
   // 3-Point + Warm/Cool Natural Sun Lighting Rig (<= 3 shadow casters)
   const hemiLight = new THREE.HemisphereLight(0xc2dcf0, 0x735e46, 0.8);
@@ -54,13 +104,6 @@ export function createCloisterWorld(
   const rimLight = new THREE.DirectionalLight(0xd9e9f7, 0.68);
   rimLight.position.set(-14, 10, -16);
   scene.add(rimLight);
-
-  // Shared materials (tracked for clean disposal)
-  const disposables: Array<{ dispose: () => void }> = [];
-  const track = <T extends { dispose: () => void }>(item: T): T => {
-    disposables.push(item);
-    return item;
-  };
 
   const grassMat = track(
     new THREE.MeshStandardMaterial({
@@ -152,34 +195,51 @@ export function createCloisterWorld(
     }),
   );
 
-  // 1. Expansive Rolling Meadow Beyond Cloister
-  const terrainGeo = track(new THREE.CircleGeometry(95, 64));
+  // 1. Expansive Rolling Meadow Beyond Cloister (multi-ring so it never pokes through courtyard)
+  const terrainGeo = track(new THREE.RingGeometry(12.2, 98, 64, 18));
   terrainGeo.rotateX(-Math.PI / 2);
   const terrainPos = terrainGeo.attributes.position;
   for (let i = 0; i < terrainPos.count; i++) {
     const x = terrainPos.getX(i);
     const z = terrainPos.getZ(i);
     const dist = Math.hypot(x, z);
-    if (dist > 16) {
-      const hill =
-        Math.sin(x * 0.065) * Math.cos(z * 0.055) * 2.4 +
-        Math.max(0, (dist - 18) * 0.09);
-      terrainPos.setY(i, hill - 0.15);
-    } else {
-      terrainPos.setY(i, -0.04);
-    }
+    const blend = THREE.MathUtils.smoothstep(dist, 13.5, 22);
+    const hill =
+      Math.sin(x * 0.065) * Math.cos(z * 0.055) * 2.6 +
+      Math.sin(x * 0.032 + 1.2) * 1.4 +
+      Math.max(0, (dist - 20) * 0.095);
+    terrainPos.setY(i, -0.14 + blend * hill);
   }
   terrainGeo.computeVertexNormals();
   const terrainMesh = new THREE.Mesh(terrainGeo, grassMat);
   terrainMesh.receiveShadow = true;
   group.add(terrainMesh);
 
-  // 2. Courtyard Flagstone Pavement (22.5m x 22.5m)
-  const courtyardGeo = track(new THREE.BoxGeometry(22.5, 0.12, 22.5));
+  // 2. Courtyard Flagstone Pavement (25m x 25m) & Recessed Cloister Walkways
+  const courtyardGeo = track(new THREE.BoxGeometry(25.2, 0.16, 25.2));
   const courtyardMesh = new THREE.Mesh(courtyardGeo, flagstoneMat);
-  courtyardMesh.position.y = -0.06;
+  courtyardMesh.position.y = -0.08;
   courtyardMesh.receiveShadow = true;
   group.add(courtyardMesh);
+
+  // Inner courtyard grass/moss border beds (4 corner lawns framing the dueling ring)
+  const cornerLawnGeo = track(new THREE.BoxGeometry(3.2, 0.03, 3.2));
+  const cornerLawnCurbGeo = track(new THREE.BoxGeometry(3.38, 0.07, 3.38));
+  for (const [cx, cz] of [
+    [-7.8, -7.8],
+    [7.8, -7.8],
+    [-7.8, 7.8],
+    [7.8, 7.8],
+  ]) {
+    const curb = new THREE.Mesh(cornerLawnCurbGeo, carvedStoneMat);
+    curb.position.set(cx, 0.035, cz);
+    curb.receiveShadow = true;
+    group.add(curb);
+    const lawn = new THREE.Mesh(cornerLawnGeo, grassMat);
+    lawn.position.set(cx, 0.048, cz);
+    lawn.receiveShadow = true;
+    group.add(lawn);
+  }
 
   // 3. Circular Dueling Ring Stone Curb & Inlaid Brass Compass Medallion
   const ringCurbGeo = track(new THREE.RingGeometry(arenaRadius - 0.34, arenaRadius + 0.34, 64));
@@ -211,7 +271,7 @@ export function createCloisterWorld(
   innerRing.position.y = 0.025;
   group.add(innerRing);
 
-  // Cardinal brass inlay spokes at the dueling ring border
+  // Cardinal brass inlay spokes & central compass rose medallion
   const tickGeo = track(new THREE.BoxGeometry(0.14, 0.014, 0.58));
   for (let i = 0; i < 8; i++) {
     const angle = (i / 8) * Math.PI * 2;
@@ -219,6 +279,30 @@ export function createCloisterWorld(
     tick.position.set(Math.sin(angle) * arenaRadius, 0.026, Math.cos(angle) * arenaRadius);
     tick.rotation.y = angle;
     group.add(tick);
+  }
+
+  const medallionBase = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.68, 0.68, 0.016, 24)),
+    darkStoneMat,
+  );
+  medallionBase.position.y = 0.014;
+  medallionBase.receiveShadow = true;
+  group.add(medallionBase);
+
+  const medallionRing = new THREE.Mesh(
+    track(new THREE.RingGeometry(0.58, 0.68, 32)),
+    brassMat,
+  );
+  medallionRing.rotation.x = -Math.PI / 2;
+  medallionRing.position.y = 0.024;
+  group.add(medallionRing);
+
+  const rayGeo = track(new THREE.BoxGeometry(0.08, 0.012, 1.12));
+  for (let i = 0; i < 4; i++) {
+    const ray = new THREE.Mesh(rayGeo, brassMat);
+    ray.position.y = 0.023;
+    ray.rotation.y = (i * Math.PI) / 4;
+    group.add(ray);
   }
 
   // 4. Four-Sided Monastery Cloister Arcade (Arches, Sculpted Columns, Timber Braces, Swallowtail Banners)
@@ -253,6 +337,10 @@ export function createCloisterWorld(
   const pillarShaftGeo = track(new THREE.LatheGeometry(colProfile, 14));
   const pillarBaseGeo = track(new THREE.BoxGeometry(0.56, 0.24, 0.56));
   const pillarCapGeo = track(new THREE.BoxGeometry(0.6, 0.22, 0.6));
+  const archivoltGeo = track(new THREE.TorusGeometry(0.98, 0.075, 8, 18, Math.PI));
+  const keystoneGeo = track(new THREE.BoxGeometry(0.22, 0.28, 0.58));
+  const rafterGeo = track(new THREE.BoxGeometry(0.12, 0.14, 2.8));
+  const ridgeCapGeo = track(new THREE.CylinderGeometry(0.14, 0.14, 23.2, 8, 1, false, 0, Math.PI));
   const kneeBraceGeo = track(new THREE.BoxGeometry(0.12, 0.55, 0.14));
   const roofSlopeGeo = track(new THREE.BoxGeometry(22.8, 0.22, 3.3));
   const eaveBeamGeo = track(new THREE.BoxGeometry(22.4, 0.24, 0.28));
@@ -303,6 +391,11 @@ export function createCloisterWorld(
     roof.receiveShadow = true;
     wing.add(roof);
 
+    const ridgeCap = new THREE.Mesh(ridgeCapGeo, terracottaMat);
+    ridgeCap.rotation.z = Math.PI / 2;
+    ridgeCap.position.set(0, 4.35, -arcadeOffset - 2.55);
+    wing.add(ridgeCap);
+
     const beam = new THREE.Mesh(eaveBeamGeo, oakMat);
     beam.position.set(0, 3.5, -arcadeOffset + 0.36);
     beam.castShadow = true;
@@ -316,6 +409,19 @@ export function createCloisterWorld(
       archMesh.castShadow = true;
       archMesh.receiveShadow = true;
       wing.add(archMesh);
+
+      const archivolt = new THREE.Mesh(archivoltGeo, carvedStoneMat);
+      archivolt.position.set(bx, 2.15, -arcadeOffset + 0.24);
+      wing.add(archivolt);
+
+      const keystone = new THREE.Mesh(keystoneGeo, carvedStoneMat);
+      keystone.position.set(bx, 3.16, -arcadeOffset);
+      wing.add(keystone);
+
+      const rafter = new THREE.Mesh(rafterGeo, oakMat);
+      rafter.position.set(bx, 3.74, -arcadeOffset - 1.05);
+      rafter.rotation.x = 0.28;
+      wing.add(rafter);
 
       const colX = bx - baySpacing * 0.5;
       const pBase = new THREE.Mesh(pillarBaseGeo, carvedStoneMat);
@@ -390,10 +496,10 @@ export function createCloisterWorld(
     group.add(wing);
   }
 
-  // 5. Distant Abbey Belltower Silhouette with Arched Belfry & Bronze Bell (North-West Corner)
+  // 5. Abbey Belltower with Buttresses, Cornices, Lancet Windows & Arched Belfry (North-West Corner)
   const towerGroup = new THREE.Group();
   towerGroup.position.set(-14.5, 0, -14.5);
-  const towerBase = new THREE.Mesh(track(new THREE.BoxGeometry(4.8, 3.2, 4.8)), darkStoneMat);
+  const towerBase = new THREE.Mesh(track(new THREE.BoxGeometry(4.9, 3.2, 4.9)), darkStoneMat);
   towerBase.position.y = 1.6;
   towerBase.castShadow = true;
   towerGroup.add(towerBase);
@@ -403,8 +509,44 @@ export function createCloisterWorld(
   towerBody.castShadow = true;
   towerGroup.add(towerBody);
 
+  // Corner stone buttresses & horizontal string-course cornices
+  const buttressGeo = track(new THREE.BoxGeometry(0.65, 10.6, 0.65));
+  for (const [bx, bz] of [
+    [-2.05, -2.05],
+    [2.05, -2.05],
+    [-2.05, 2.05],
+    [2.05, 2.05],
+  ]) {
+    const buttress = new THREE.Mesh(buttressGeo, carvedStoneMat);
+    buttress.position.set(bx, 5.3, bz);
+    buttress.castShadow = true;
+    towerGroup.add(buttress);
+  }
+  for (const cy of [3.25, 7.4, 11.45]) {
+    const cornice = new THREE.Mesh(track(new THREE.BoxGeometry(4.7, 0.24, 4.7)), carvedStoneMat);
+    cornice.position.y = cy;
+    towerGroup.add(cornice);
+  }
+
+  // Recessed dark lancet windows on tower faces
+  const lancetGeo = track(new THREE.BoxGeometry(0.55, 1.8, 0.14));
+  const lancetFrameGeo = track(new THREE.BoxGeometry(0.75, 2.0, 0.12));
+  for (const wy of [5.4, 9.4]) {
+    for (const side of [0, 1, 2, 3]) {
+      const wGroup = new THREE.Group();
+      wGroup.rotation.y = (side * Math.PI) / 2;
+      const frame = new THREE.Mesh(lancetFrameGeo, carvedStoneMat);
+      frame.position.set(0, wy, 2.12);
+      wGroup.add(frame);
+      const slit = new THREE.Mesh(lancetGeo, ironMat);
+      slit.position.set(0, wy, 2.14);
+      wGroup.add(slit);
+      towerGroup.add(wGroup);
+    }
+  }
+
   // Belfry open arches with corner stone piers & bronze bell
-  const belfryPierGeo = track(new THREE.BoxGeometry(0.7, 2.4, 0.7));
+  const belfryPierGeo = track(new THREE.BoxGeometry(0.7, 2.5, 0.7));
   for (const [px, pz] of [
     [-1.6, -1.6],
     [1.6, -1.6],
@@ -412,10 +554,22 @@ export function createCloisterWorld(
     [1.6, 1.6],
   ]) {
     const pier = new THREE.Mesh(belfryPierGeo, carvedStoneMat);
-    pier.position.set(px, 12.6, pz);
+    pier.position.set(px, 12.7, pz);
     pier.castShadow = true;
     towerGroup.add(pier);
   }
+  const belfryArchGeo = track(new THREE.TorusGeometry(1.15, 0.18, 8, 16, Math.PI));
+  for (let side = 0; side < 4; side++) {
+    const bArch = new THREE.Mesh(belfryArchGeo, carvedStoneMat);
+    bArch.rotation.y = (side * Math.PI) / 2;
+    const dist = 1.65;
+    bArch.position.set(Math.sin((side * Math.PI) / 2) * dist, 12.75, Math.cos((side * Math.PI) / 2) * dist);
+    towerGroup.add(bArch);
+  }
+  const belfryCornice = new THREE.Mesh(track(new THREE.BoxGeometry(4.5, 0.28, 4.5)), carvedStoneMat);
+  belfryCornice.position.y = 13.95;
+  towerGroup.add(belfryCornice);
+
   const bellGeo = track(
     new THREE.LatheGeometry(
       [
@@ -428,20 +582,20 @@ export function createCloisterWorld(
     ),
   );
   const bellMesh = new THREE.Mesh(bellGeo, brassMat);
-  bellMesh.position.y = 12.15;
+  bellMesh.position.y = 12.25;
   towerGroup.add(bellMesh);
 
-  const belfryCap = new THREE.Mesh(track(new THREE.ConeGeometry(3.45, 3.6, 4)), terracottaMat);
-  belfryCap.position.y = 15.5;
+  const belfryCap = new THREE.Mesh(track(new THREE.ConeGeometry(3.45, 3.8, 4)), terracottaMat);
+  belfryCap.position.y = 15.85;
   belfryCap.rotation.y = Math.PI / 4;
   belfryCap.castShadow = true;
   towerGroup.add(belfryCap);
 
   const spireCross = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.08, 1.25, 8)), brassMat);
-  spireCross.position.y = 17.7;
+  spireCross.position.y = 18.1;
   towerGroup.add(spireCross);
   const spireBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.65, 0.08, 0.08)), brassMat);
-  spireBar.position.y = 17.9;
+  spireBar.position.y = 18.3;
   towerGroup.add(spireBar);
   group.add(towerGroup);
 
@@ -490,9 +644,44 @@ export function createCloisterWorld(
     new THREE.Vector2(0.12, 1.65),
     new THREE.Vector2(0, 1.76),
   ];
-  const fSpire = new THREE.Mesh(track(new THREE.LatheGeometry(fSpirePoints, 14)), carvedStoneMat);
+  const fSpire = new THREE.Mesh(track(new THREE.LatheGeometry(fSpirePoints, 16)), carvedStoneMat);
   fSpire.castShadow = true;
   fountain.add(fSpire);
+
+  // Brass spout nozzles & arcing water jets into the fountain basin
+  const waterJetMat = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xcbe8e6,
+      transparent: true,
+      opacity: 0.58,
+      roughness: 0.08,
+      clearcoat: 0.9,
+    }),
+  );
+  const spoutGeo = track(new THREE.CylinderGeometry(0.025, 0.036, 0.14, 8));
+  for (let j = 0; j < 4; j++) {
+    const ang = (j / 4) * Math.PI * 2;
+    const cosA = Math.cos(ang);
+    const sinA = Math.sin(ang);
+
+    const spout = new THREE.Mesh(spoutGeo, brassMat);
+    spout.position.set(cosA * 0.24, 1.24, sinA * 0.24);
+    spout.rotation.z = -cosA * (Math.PI / 2 - 0.18);
+    spout.rotation.x = sinA * (Math.PI / 2 - 0.18);
+    fountain.add(spout);
+
+    const jetCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(cosA * 0.3, 1.24, sinA * 0.3),
+      new THREE.Vector3(cosA * 0.56, 1.18, sinA * 0.56),
+      new THREE.Vector3(cosA * 0.78, 0.92, sinA * 0.78),
+      new THREE.Vector3(cosA * 0.88, 0.61, sinA * 0.88),
+    ]);
+    const jetMesh = new THREE.Mesh(
+      track(new THREE.TubeGeometry(jetCurve, 10, 0.016, 6, false)),
+      waterJetMat,
+    );
+    fountain.add(jetMesh);
+  }
 
   const fRippleMat = track(
     new THREE.MeshBasicMaterial({
@@ -528,10 +717,29 @@ export function createCloisterWorld(
   const railBot = new THREE.Mesh(track(new THREE.BoxGeometry(1.78, 0.09, 0.1)), oakMat);
   railBot.position.set(0, 0.36, 0);
   rack.add(railBot);
+  const rackBladeShape = new THREE.Shape();
+  rackBladeShape.moveTo(-0.028, 0);
+  rackBladeShape.lineTo(0.028, 0);
+  rackBladeShape.lineTo(0.015, 0.92);
+  rackBladeShape.lineTo(0, 1.06);
+  rackBladeShape.lineTo(-0.015, 0.92);
+  rackBladeShape.closePath();
+  const rackBladeGeo = track(
+    new THREE.ExtrudeGeometry(rackBladeShape, {
+      depth: 0.008,
+      bevelEnabled: true,
+      bevelThickness: 0.004,
+      bevelSize: 0.003,
+      bevelSegments: 1,
+    }),
+  );
+  rackBladeGeo.translate(0, -0.53, -0.004);
+  const rackPommelGeo = track(new THREE.CylinderGeometry(0.032, 0.032, 0.022, 10));
+
   for (let i = -2; i <= 2; i++) {
-    const blade = new THREE.Mesh(track(new THREE.BoxGeometry(0.052, 1.06, 0.016)), steelPropMat);
-    blade.position.set(i * 0.27, 0.78, 0.08);
-    blade.rotation.x = -0.09;
+    const blade = new THREE.Mesh(rackBladeGeo, steelPropMat);
+    blade.position.set(i * 0.27, 0.72, 0.085);
+    blade.rotation.set(Math.PI - 0.09, 0, 0);
     blade.castShadow = true;
     rack.add(blade);
     const guard = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 0.028, 0.04)), brassMat);
@@ -540,6 +748,10 @@ export function createCloisterWorld(
     const grip = new THREE.Mesh(track(new THREE.CylinderGeometry(0.018, 0.02, 0.18, 8)), oakMat);
     grip.position.set(i * 0.27, 1.34, 0.03);
     rack.add(grip);
+    const pommel = new THREE.Mesh(rackPommelGeo, brassMat);
+    pommel.rotation.x = Math.PI / 2;
+    pommel.position.set(i * 0.27, 1.44, 0.022);
+    rack.add(pommel);
   }
   // Leaning wooden training buckler with brass boss
   const bucklerGroup = new THREE.Group();
@@ -557,16 +769,73 @@ export function createCloisterWorld(
   rack.add(bucklerGroup);
   group.add(rack);
 
-  // 6c. Moulded Stone Herb & Lavender Planters
+  // 6b2. Oak Training Pell & Squire Benches
+  const pell = new THREE.Group();
+  pell.position.set(-7.1, 0, 8.6);
+  pell.rotation.y = Math.PI * 0.18;
+  const pellBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.32, 0.38, 0.14, 10)), oakMat);
+  pellBase.position.y = 0.07;
+  pellBase.castShadow = true;
+  pell.add(pellBase);
+  const pellPost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.13, 1.65, 10)), oakMat);
+  pellPost.position.y = 0.9;
+  pellPost.castShadow = true;
+  pell.add(pellPost);
+  const strawMat = track(new THREE.MeshStandardMaterial({ color: 0xc8a96e, roughness: 0.92 }));
+  const pellTarget = new THREE.Mesh(track(new THREE.CylinderGeometry(0.17, 0.17, 0.72, 12)), strawMat);
+  pellTarget.position.y = 1.18;
+  pellTarget.castShadow = true;
+  pell.add(pellTarget);
+  for (const ry of [0.95, 1.18, 1.41]) {
+    const band = new THREE.Mesh(track(new THREE.TorusGeometry(0.172, 0.015, 6, 14)), ironMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = ry;
+    pell.add(band);
+  }
+  const pellArm = new THREE.Mesh(track(new THREE.BoxGeometry(0.85, 0.08, 0.08)), oakMat);
+  pellArm.position.y = 1.48;
+  pell.add(pellArm);
+  const pellCap = new THREE.Mesh(track(new THREE.SphereGeometry(0.14, 10, 8)), oakMat);
+  pellCap.position.y = 1.72;
+  pell.add(pellCap);
+  group.add(pell);
+
+  // Carved Oak Spectator Benches under the North & South Arcades
+  const benchPlankGeo = track(new THREE.BoxGeometry(1.9, 0.07, 0.42));
+  const benchLegGeo = track(new THREE.BoxGeometry(0.1, 0.42, 0.36));
+  for (const [bx, bz, rotY] of [
+    [0, -9.2, 0],
+    [0, 9.2, Math.PI],
+  ] as const) {
+    const bench = new THREE.Group();
+    bench.position.set(bx, 0, bz);
+    bench.rotation.y = rotY;
+    const seat = new THREE.Mesh(benchPlankGeo, oakMat);
+    seat.position.y = 0.44;
+    seat.castShadow = true;
+    seat.receiveShadow = true;
+    bench.add(seat);
+    for (const lx of [-0.72, 0.72]) {
+      const leg = new THREE.Mesh(benchLegGeo, carvedStoneMat);
+      leg.position.set(lx, 0.21, 0);
+      leg.castShadow = true;
+      bench.add(leg);
+    }
+    group.add(bench);
+  }
+
+  // 6c. Moulded Stone Herb, Lavender & Marigold Planters
   const herbMat = track(new THREE.MeshStandardMaterial({ color: 0x5c7747, roughness: 0.9 }));
   const sageMat = track(new THREE.MeshStandardMaterial({ color: 0x6f8b5b, roughness: 0.88 }));
   const lavenderMat = track(new THREE.MeshStandardMaterial({ color: 0x7b6394, roughness: 0.85 }));
+  const marigoldMat = track(new THREE.MeshStandardMaterial({ color: 0xe2a83c, roughness: 0.82 }));
   const soilMat = track(new THREE.MeshStandardMaterial({ color: 0x3b2c20, roughness: 0.95 }));
   const planterGeo = track(new THREE.BoxGeometry(1.65, 0.46, 0.7));
   const planterRimGeo = track(new THREE.BoxGeometry(1.78, 0.08, 0.82));
   const soilGeo = track(new THREE.BoxGeometry(1.48, 0.06, 0.56));
   const bushGeo = track(new THREE.DodecahedronGeometry(0.3, 1));
   const spikeGeo = track(new THREE.ConeGeometry(0.06, 0.24, 6));
+  const bloomGeo = track(new THREE.SphereGeometry(0.055, 7, 6));
 
   const planterCoords: Array<[number, number, number]> = [
     [-8.6, -8.5, 0],
@@ -599,9 +868,13 @@ export function createCloisterWorld(
       if (bx === 0) {
         for (const sx of [-0.14, 0, 0.14]) {
           const spike = new THREE.Mesh(spikeGeo, lavenderMat);
-          spike.position.set(sx, 0.86, (sx === 0 ? 0.06 : -0.04));
+          spike.position.set(sx, 0.86, sx === 0 ? 0.06 : -0.04);
           pGroup.add(spike);
         }
+      } else {
+        const bloom = new THREE.Mesh(bloomGeo, marigoldMat);
+        bloom.position.set(bx + (bx < 0 ? 0.08 : -0.08), 0.82, 0.06);
+        pGroup.add(bloom);
       }
     }
     group.add(pGroup);
@@ -646,24 +919,46 @@ export function createCloisterWorld(
     group.add(lGroup);
   }
 
-  // 7. Instanced Multi-Tiered Cypress & Olive Grove Outside Cloister
+  // 7. Instanced Sculpted Cypress & Olive Grove Outside Cloister
   const treeCount = 48;
-  const trunkGeo = track(new THREE.CylinderGeometry(0.15, 0.24, 2.2, 8));
+  const trunkGeo = track(new THREE.CylinderGeometry(0.14, 0.25, 2.2, 8));
   trunkGeo.translate(0, 1.1, 0);
   const trunkMat = track(new THREE.MeshStandardMaterial({ color: 0x5c4632, roughness: 0.92 }));
   const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
   trunkInst.castShadow = !isSoftwareGl;
   trunkInst.receiveShadow = true;
 
-  const crownLowerGeo = track(new THREE.ConeGeometry(1.05, 3.6, 10));
-  crownLowerGeo.translate(0, 3.1, 0);
-  const crownUpperGeo = track(new THREE.ConeGeometry(0.72, 3.4, 10));
-  crownUpperGeo.translate(0, 5.1, 0);
+  // Sculpted organic 3-swell Mediterranean cypress profile via LatheGeometry
+  const cypressLowerGeo = track(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0, 1.45),
+        new THREE.Vector2(0.95, 1.85),
+        new THREE.Vector2(1.08, 2.55),
+        new THREE.Vector2(0.76, 3.65),
+        new THREE.Vector2(0.84, 4.15),
+        new THREE.Vector2(0.32, 4.9),
+      ],
+      12,
+    ),
+  );
+  const cypressUpperGeo = track(
+    new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.68, 3.85),
+        new THREE.Vector2(0.76, 4.6),
+        new THREE.Vector2(0.52, 5.75),
+        new THREE.Vector2(0.22, 6.65),
+        new THREE.Vector2(0.0, 7.15),
+      ],
+      12,
+    ),
+  );
   const crownMat = track(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 }));
-  const crownLowerInst = new THREE.InstancedMesh(crownLowerGeo, crownMat, treeCount);
+  const crownLowerInst = new THREE.InstancedMesh(cypressLowerGeo, crownMat, treeCount);
   crownLowerInst.castShadow = !isSoftwareGl;
   crownLowerInst.receiveShadow = true;
-  const crownUpperInst = new THREE.InstancedMesh(crownUpperGeo, crownMat, treeCount);
+  const crownUpperInst = new THREE.InstancedMesh(cypressUpperGeo, crownMat, treeCount);
   crownUpperInst.castShadow = !isSoftwareGl;
   crownUpperInst.receiveShadow = true;
 
@@ -703,6 +998,46 @@ export function createCloisterWorld(
   group.add(trunkInst);
   group.add(crownLowerInst);
   group.add(crownUpperInst);
+
+  // Broadleaf Olive & Oak Canopy Trees mixed into the outer grove
+  const oliveCount = 26;
+  const oliveTrunkGeo = track(new THREE.CylinderGeometry(0.18, 0.3, 2.4, 8));
+  oliveTrunkGeo.translate(0, 1.2, 0);
+  const oliveTrunkInst = new THREE.InstancedMesh(oliveTrunkGeo, trunkMat, oliveCount);
+  oliveTrunkInst.castShadow = !isSoftwareGl;
+  oliveTrunkInst.receiveShadow = true;
+
+  const oliveCanopyGeo = track(new THREE.DodecahedronGeometry(1.75, 1));
+  oliveCanopyGeo.scale(1.18, 0.78, 1.12);
+  oliveCanopyGeo.translate(0, 3.3, 0);
+  const oliveCanopyInst = new THREE.InstancedMesh(oliveCanopyGeo, crownMat, oliveCount);
+  oliveCanopyInst.castShadow = !isSoftwareGl;
+  oliveCanopyInst.receiveShadow = true;
+
+  for (let i = 0; i < oliveCount; i++) {
+    const angle = ((i + 0.5) / oliveCount) * Math.PI * 2 + (treeRand() - 0.5) * 0.2;
+    const radius = 17.5 + treeRand() * 22;
+    const tx = Math.cos(angle) * radius;
+    const tz = Math.sin(angle) * radius;
+    const baseY = Math.max(0, (radius - 20) * 0.095) - 0.14;
+    const s = 0.85 + treeRand() * 0.45;
+    dummy.position.set(tx, baseY, tz);
+    dummy.rotation.set(0, treeRand() * Math.PI * 2, 0);
+    dummy.scale.set(s, s * (0.9 + treeRand() * 0.25), s);
+    dummy.updateMatrix();
+    oliveTrunkInst.setMatrixAt(i, dummy.matrix);
+    oliveCanopyInst.setMatrixAt(i, dummy.matrix);
+
+    cColor.setHSL(0.24 + (treeRand() - 0.5) * 0.04, 0.26 + treeRand() * 0.08, 0.34 + treeRand() * 0.1);
+    oliveCanopyInst.setColorAt(i, cColor);
+  }
+  oliveTrunkInst.instanceMatrix.needsUpdate = true;
+  oliveCanopyInst.instanceMatrix.needsUpdate = true;
+  if (oliveCanopyInst.instanceColor) oliveCanopyInst.instanceColor.needsUpdate = true;
+  oliveTrunkInst.computeBoundingSphere();
+  oliveCanopyInst.computeBoundingSphere();
+  group.add(oliveTrunkInst);
+  group.add(oliveCanopyInst);
 
   // 8. Soft Drifting Sunlit Dust Motes
   const moteCount = 72;

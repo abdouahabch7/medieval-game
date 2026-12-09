@@ -376,3 +376,9 @@ export function saveTournamentSave(save: TournamentSave): void {
     // Ignore storage quota / privacy mode errors
   }
 }
+
+export function resetTournamentSave(): TournamentSave {
+  const fresh = createInitialSave();
+  saveTournamentSave(fresh);
+  return fresh;
+}

@@ -1,5 +1,5 @@
-import { Bell, Coins, Shield, Swords, Volume2, VolumeX, X } from 'lucide-react';
-import { useEffect } from 'react';
+import { Bell, Coins, RotateCcw, Shield, Swords, Volume2, VolumeX, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 interface ControlsModalProps {
   muted: boolean;
@@ -10,6 +10,7 @@ interface ControlsModalProps {
   onTestParry: () => void;
   onTestBell: () => void;
   onTestCoin: () => void;
+  onResetSave: () => void;
 }
 
 const CONTROL_ROWS: Array<{ action: string; binding: string; detail: string }> = [
@@ -59,7 +60,9 @@ export function ControlsModal({
   onTestParry,
   onTestBell,
   onTestCoin,
+  onResetSave,
 }: ControlsModalProps) {
+  const [confirmReset, setConfirmReset] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Escape') {
@@ -212,6 +215,47 @@ export function ControlsModal({
                 </div>
               ))}
             </div>
+          </section>
+
+          {/* Save Data Management */}
+          <section className="rounded-xl border border-[#F5EFE6]/12 bg-[#16120F] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-[#F5EFE6]">Campaign Save Data</h3>
+              <p className="text-xs text-[#B8AC99] mt-0.5">
+                Progress, Florins, and Armory gear are saved automatically in your browser.
+              </p>
+            </div>
+            {!confirmReset ? (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#281E1A] hover:bg-[#382620] border border-[#C7543C]/40 text-xs font-medium text-[#F0A494] cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Reset Progress</span>
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-3 py-1.5 rounded-lg bg-[#261F18] hover:bg-[#332A21] border border-[#F5EFE6]/15 text-xs text-[#E5DDD0] cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetSave();
+                    setConfirmReset(false);
+                    onClose();
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-[#A93B28] hover:bg-[#C24732] text-xs font-semibold text-[#F5EFE6] cursor-pointer"
+                >
+                  Confirm Reset
+                </button>
+              </div>
+            )}
           </section>
         </div>
 
