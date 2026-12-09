@@ -1,0 +1,6 @@
+{
+  "name": "Cloister of Steel",
+  "description": "A cozy 3D medieval sword dueling game set in a sunlit monastery courtyard with directional guard combat, timed parries, stamina management, and a five-rival tournament ladder.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
